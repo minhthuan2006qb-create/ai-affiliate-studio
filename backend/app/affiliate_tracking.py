@@ -41,6 +41,27 @@ BOT_UA_PATTERN = re.compile(
     r"bot|crawl|spider|slurp|preview|facebookexternalhit|facebot|whatsapp|"
     r"telegram|zalo|curl|wget|python-requests|headless", re.I)
 COMMISSION_STATUSES = ("pending", "approved", "cancelled")
+# Display fields for product cards on the public site.
+PRODUCT_COLUMNS = {
+    "image_url": "TEXT NOT NULL DEFAULT ''",
+    "price_vnd": "INTEGER",
+    "original_price_vnd": "INTEGER",
+    "note": "TEXT NOT NULL DEFAULT ''",
+}
+# Product images are shown straight from Shopee's image CDN; other hosts are refused
+# (the public pages' Content-Security-Policy only allows these).
+IMAGE_HOST_SUFFIXES = ("susercontent.com", "shopee.vn", "shopeemobile.com")
+
+
+def validate_image(url: str | None) -> str:
+    url = (url or "").strip()
+    if not url:
+        return ""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not any(host == s or host.endswith("." + s) for s in IMAGE_HOST_SUFFIXES):
+        raise HTTPException(422, "Ảnh sản phẩm phải là link https từ Shopee (…susercontent.com hoặc shopee.vn).")
+    return url
 
 
 def ensure_affiliate_schema() -> None:
@@ -87,6 +108,10 @@ def ensure_affiliate_schema() -> None:
           key TEXT PRIMARY KEY, value TEXT NOT NULL
         );
         """)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(fb_affiliate_links)")}
+        for name, declaration in PRODUCT_COLUMNS.items():
+            if name not in columns:
+                conn.execute(f"ALTER TABLE fb_affiliate_links ADD COLUMN {name} {declaration}")
 
 
 def validate_target(url: str) -> str:
@@ -122,11 +147,19 @@ class LinkCreate(BaseModel):
     page_id: str | None = Field(default=None, max_length=80)
     draft_id: str | None = Field(default=None, max_length=80)
     code: str | None = Field(default=None, max_length=40)
+    image_url: str | None = Field(default=None, max_length=1000)
+    price_vnd: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    original_price_vnd: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    note: str = Field(default="", max_length=120)
 
 
 class LinkUpdate(BaseModel):
     enabled: bool | None = None
     label: str | None = Field(default=None, min_length=2, max_length=160)
+    image_url: str | None = Field(default=None, max_length=1000)
+    price_vnd: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    original_price_vnd: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    note: str | None = Field(default=None, max_length=120)
 
 
 class CommissionCreate(BaseModel):
@@ -164,6 +197,7 @@ def _link_id_for_code(conn, code: str | None) -> tuple[str | None, str | None]:
 def create_link(payload: LinkCreate):
     ensure_affiliate_schema()
     target = validate_target(payload.target_url)
+    image = validate_image(payload.image_url)
     with connect() as conn:
         _check_refs(conn, payload.page_id, payload.draft_id)
         if payload.code:
@@ -177,10 +211,12 @@ def create_link(payload: LinkCreate):
         stamp = now()
         link_id = str(uuid.uuid4())
         conn.execute("""INSERT INTO fb_affiliate_links
-          (id,code,page_id,draft_id,label,target_url,enabled,created_at,updated_at)
-          VALUES(?,?,?,?,?,?,1,?,?)""",
+          (id,code,page_id,draft_id,label,target_url,enabled,created_at,updated_at,
+           image_url,price_vnd,original_price_vnd,note)
+          VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?)""",
           (link_id, code, payload.page_id, payload.draft_id, payload.label.strip(),
-           target, stamp, stamp))
+           target, stamp, stamp, image, payload.price_vnd, payload.original_price_vnd,
+           payload.note.strip()))
         log(conn, "affiliate.link_created", f"{code}: {payload.label.strip()[:120]}")
     return {"id": link_id, "code": code, "path": f"/go/{code}"}
 
@@ -219,6 +255,17 @@ def update_link(link_id: str, payload: LinkUpdate):
         if payload.label is not None:
             conn.execute("UPDATE fb_affiliate_links SET label=?, updated_at=? WHERE id=?",
                          (payload.label.strip(), now(), link_id))
+        updates = payload.model_dump(exclude_unset=True)
+        if "image_url" in updates:
+            conn.execute("UPDATE fb_affiliate_links SET image_url=?, updated_at=? WHERE id=?",
+                         (validate_image(payload.image_url), now(), link_id))
+        for field in ("price_vnd", "original_price_vnd"):
+            if field in updates:
+                conn.execute(f"UPDATE fb_affiliate_links SET {field}=?, updated_at=? WHERE id=?",
+                             (updates[field], now(), link_id))
+        if payload.note is not None:
+            conn.execute("UPDATE fb_affiliate_links SET note=?, updated_at=? WHERE id=?",
+                         (payload.note.strip(), now(), link_id))
     return {"ok": True}
 
 

@@ -86,14 +86,14 @@ def test_read_original_links_directly_and_products_are_separate(tmp_path, monkey
     with TestClient(main.app) as client:
         seed(hub)
         no_products = client.get("/site/a/d1").text
-        assert "Sản phẩm liên quan" not in no_products
+        assert "Gợi ý cho bạn" not in no_products
 
         client.post("/api/facebook-hub/affiliate/links", headers=HEADERS, json={
             "label": "Ống nhòm xem pháo hoa", "target_url": "https://s.shopee.vn/abc",
             "page_id": "p1", "draft_id": "d1", "code": "ong-nhom"})
         page = client.get("/site/a/d1").text
         read_original = page.index('href="https://news.example/story"')
-        product_block = page.index("Sản phẩm liên quan")
+        product_block = page.index("Gợi ý cho bạn")
         # The original article button comes first and links straight to the source.
         assert read_original < product_block
         assert "Đọc bài gốc" in page
@@ -106,7 +106,7 @@ def test_read_original_links_directly_and_products_are_separate(tmp_path, monkey
         link_id = client.get("/api/facebook-hub/affiliate/links", headers=HEADERS).json()["items"][0]["id"]
         client.patch(f"/api/facebook-hub/affiliate/links/{link_id}", headers=HEADERS,
                      json={"enabled": False})
-        assert "Sản phẩm liên quan" not in client.get("/site/a/d1").text
+        assert "Gợi ý cho bạn" not in client.get("/site/a/d1").text
 
 
 def test_non_http_source_urls_are_not_linked(tmp_path, monkeypatch):
