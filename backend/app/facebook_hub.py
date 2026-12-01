@@ -17,7 +17,8 @@ router = APIRouter(prefix="/api/facebook-hub", tags=["Facebook Hub"])
 DB_PATH = Path(os.getenv("FACEBOOK_HUB_DB", os.getenv("DATABASE_PATH", str(Path(__file__).resolve().parents[1] / "data" / "jobs.sqlite3"))))
 API_KEY = os.getenv("API_KEY", "")
 # Separate key is supported for deployments that want independent access control.
-HUB_API_KEY = os.getenv("FACEBOOK_HUB_API_KEY", API_KEY)
+# An empty FACEBOOK_HUB_API_KEY (as written by scripts/setup_env.sh) means "use API_KEY".
+HUB_API_KEY = os.getenv("FACEBOOK_HUB_API_KEY", "").strip() or API_KEY.strip()
 
 
 def now() -> str:

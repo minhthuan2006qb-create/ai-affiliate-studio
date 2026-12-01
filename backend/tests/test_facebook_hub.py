@@ -274,3 +274,20 @@ def test_approval_with_unsupported_evidence_requires_reviewer_note(tmp_path, mon
             assert conn.execute(
                 "SELECT COUNT(*) FROM fb_activity WHERE action='draft.evidence_override'"
             ).fetchone()[0] == 1
+
+
+def test_empty_hub_key_falls_back_to_api_key(tmp_path, monkeypatch):
+    # Regression: setup_env.sh used to write FACEBOOK_HUB_API_KEY= (empty), which
+    # disabled the Hub instead of falling back to API_KEY.
+    from fastapi.testclient import TestClient
+    main = load_hub_app(tmp_path, monkeypatch)
+    monkeypatch.setenv("API_KEY", "main-key")
+    monkeypatch.setenv("FACEBOOK_HUB_API_KEY", "")
+    import app.facebook_hub as hub
+    importlib.reload(hub)
+    importlib.reload(main)
+    with TestClient(main.app) as client:
+        assert client.get("/api/facebook-hub/dashboard",
+                          headers={"Authorization": "Bearer main-key"}).status_code == 200
+        assert client.get("/api/facebook-hub/dashboard",
+                          headers={"Authorization": "Bearer wrong"}).status_code == 401

@@ -37,7 +37,6 @@ PY
 }
 
 set_var API_KEY "$(rand)"
-set_var FACEBOOK_HUB_API_KEY ""
 set_var ALLOWED_ORIGINS "https://$DOMAIN"
 set_var SITE_DOMAIN "$DOMAIN"
 set_var PUBLIC_SITE_NAME "$NAME"
