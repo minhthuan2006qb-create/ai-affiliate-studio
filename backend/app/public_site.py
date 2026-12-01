@@ -12,10 +12,12 @@ Rules enforced here (keep them when editing):
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import os
 import re
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
@@ -38,16 +40,65 @@ CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 STYLE = """
-:root{--bg:#fbfaf7;--text:#1d232b;--muted:#5f6b78;--line:#e3e0d8;--accent:#0b6b55;--card:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#11161c;--text:#e9edf2;--muted:#9aa7b4;--line:#27313c;--accent:#6fd3b4;--card:#18202a}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 Georgia,'Noto Serif',serif}
-header,main,footer{max-width:720px;margin:auto;padding:16px}header a{color:var(--text);text-decoration:none;font:700 18px system-ui,sans-serif}
-h1{font-size:26px;line-height:1.3;margin:8px 0}h2{font:700 16px system-ui,sans-serif;margin:28px 0 10px}
-.meta,.note,footer{color:var(--muted);font:13px/1.5 system-ui,sans-serif}a{color:var(--accent);overflow-wrap:anywhere}
-.btn{display:inline-block;margin:6px 0;padding:11px 16px;border-radius:10px;background:var(--accent);color:var(--bg);font:700 15px system-ui,sans-serif;text-decoration:none}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
-.list a{font:600 17px system-ui,sans-serif;text-decoration:none;color:var(--text)}
-.products{border-top:1px solid var(--line);margin-top:28px}.products a{font:600 15px system-ui,sans-serif}
+:root{--bg:#f6f4ef;--surface:#ffffff;--text:#16202a;--muted:#5b6774;--line:#e4dfd5;
+--accent:#0d7a5f;--accent-ink:#ffffff;--accent-soft:#e3f3ec;--shadow:0 1px 2px rgba(20,30,40,.06),0 6px 20px rgba(20,30,40,.06);
+--sans:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;--serif:Georgia,"Noto Serif","Times New Roman",serif}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1419;--surface:#171e26;--text:#e8edf2;--muted:#9aa8b6;--line:#26313d;
+--accent:#5fd3ad;--accent-ink:#06261c;--accent-soft:#12352b;--shadow:0 1px 2px rgba(0,0,0,.4)}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 var(--sans)}
+a{color:var(--accent)}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+.topbar{position:sticky;top:0;z-index:5;background:var(--bg);background:color-mix(in srgb,var(--bg) 88%,transparent);
+backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;padding:12px 0 8px;text-decoration:none;color:var(--text)}
+.brand svg{flex:none}.brand b{font:800 20px/1.1 var(--sans);letter-spacing:-.01em}
+.brand small{display:block;color:var(--muted);font:500 12px/1.3 var(--sans)}
+.cats{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}.cats::-webkit-scrollbar{display:none}
+.chip{--h:160;flex:none;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;
+font:600 13px/1 var(--sans);text-decoration:none;white-space:nowrap;
+color:hsl(var(--h) 55% 32%);background:hsl(var(--h) 60% 92%);border:1px solid hsl(var(--h) 45% 84%)}
+@media(prefers-color-scheme:dark){.chip{color:hsl(var(--h) 65% 78%);background:hsl(var(--h) 35% 17%);border-color:hsl(var(--h) 30% 26%)}}
+.chip.all{--h:160}.chip.on{outline:2px solid currentColor;outline-offset:1px}
+main.wrap{padding:18px 16px 8px}
+.hello{margin:6px 0 18px}.hello h1{font:800 26px/1.2 var(--sans);margin:0 0 6px;letter-spacing:-.02em}
+.hello p{margin:0;color:var(--muted);font-size:15px}
+.feature{display:block;text-decoration:none;color:inherit;background:var(--surface);border:1px solid var(--line);
+border-radius:18px;padding:20px 18px;box-shadow:var(--shadow);margin-bottom:16px;position:relative;overflow:hidden}
+.feature:before{content:"";position:absolute;inset:0 0 auto 0;height:5px;background:hsl(var(--h,160) 55% 45%)}
+.feature h2{font:800 23px/1.28 var(--serif);margin:10px 0 8px;letter-spacing:-.01em}
+.feature p{margin:0 0 12px;color:var(--muted);font-size:16px}
+.list{display:grid;gap:12px}
+.card{display:block;text-decoration:none;color:inherit;background:var(--surface);border:1px solid var(--line);
+border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
+.card h3{font:700 18px/1.35 var(--sans);margin:8px 0 6px}
+.card p{margin:0;color:var(--muted);font-size:15px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--muted);font:500 13px/1.4 var(--sans)}
+.more{font:700 14px var(--sans);color:var(--accent)}
+.empty{text-align:center;padding:48px 16px;background:var(--surface);border:1px dashed var(--line);border-radius:18px;color:var(--muted)}
+.empty b{display:block;color:var(--text);font-size:18px;margin-bottom:6px}
+article h1{font:800 28px/1.25 var(--serif);margin:12px 0 10px;letter-spacing:-.015em}
+.tldr{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:12px;padding:14px 16px;margin:16px 0}
+.tldr .label{font:800 12px/1 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--accent);margin-bottom:8px}
+.tldr p{margin:0 0 10px;font:18px/1.7 var(--serif)}.tldr p:last-child{margin:0}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:18px 0 6px;padding:15px 18px;
+border-radius:14px;background:var(--accent);color:var(--accent-ink);font:800 16px var(--sans);text-decoration:none;box-shadow:var(--shadow)}
+.hint{color:var(--muted);font-size:13px;text-align:center;margin:0 0 8px}
+h2.sec{font:800 15px var(--sans);margin:26px 0 10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.sources{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.sources a{display:block;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);
+text-decoration:none;font:600 15px var(--sans);overflow-wrap:anywhere}
+.products{margin-top:28px;padding-top:6px;border-top:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.product{display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:96px;padding:14px;
+border-radius:14px;border:1px solid var(--line);background:var(--surface);color:var(--text);text-decoration:none;font:600 15px/1.4 var(--sans)}
+.product span{font:700 13px var(--sans);color:#ee4d2d}
+.disclose{font-size:13px;color:var(--muted);margin:0 0 12px}
+.back{display:inline-block;margin:22px 0 0;font:700 14px var(--sans);text-decoration:none}
+.page h1{font:800 26px/1.25 var(--sans);margin:6px 0 12px}.page h2{font:700 17px var(--sans);margin:22px 0 6px}
+.page p,.page li{font-size:16px}
+footer.wrap{margin-top:36px;border-top:1px solid var(--line);padding:22px 16px 40px;color:var(--muted);font:13px/1.6 var(--sans)}
+footer nav{margin-top:10px;display:flex;gap:14px;flex-wrap:wrap}footer nav a{font-weight:600}
 """
 
 
@@ -117,18 +168,84 @@ def _summary(text: str, limit: int = 180) -> str:
     return flat if len(flat) <= limit else flat[:limit].rsplit(" ", 1)[0] + "…"
 
 
-def _page(title: str, body_html: str, description: str = "", og_type: str = "website") -> HTMLResponse:
+VN_TZ = timezone(timedelta(hours=7))
+LOGO_SVG = ('<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">'
+            '<rect width="34" height="34" rx="9" fill="var(--accent)"/>'
+            '<path d="M9 11h16M9 17h16M9 23h10" stroke="var(--accent-ink)" stroke-width="3" '
+            'stroke-linecap="round"/></svg>')
+
+
+def _hue(key: str) -> int:
+    """Stable colour per Page so each section keeps its own chip colour."""
+    return int(hashlib.sha1((key or "").encode()).hexdigest()[:6], 16) % 360
+
+
+def _when(stamp: str | None) -> str:
+    if not stamp:
+        return ""
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except ValueError:
+        return stamp[:10]
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    delta = datetime.now(timezone.utc) - moment
+    minutes = int(delta.total_seconds() // 60)
+    if 0 <= minutes < 60:
+        return "Vừa xong" if minutes < 2 else f"{minutes} phút trước"
+    if 0 <= minutes < 24 * 60:
+        return f"{minutes // 60} giờ trước"
+    return moment.astimezone(VN_TZ).strftime("%d/%m/%Y")
+
+
+def _read_minutes(text: str) -> int:
+    return max(1, round(len(text.split()) / 200))
+
+
+def _chip(page_id: str, name: str, extra: str = "", link: bool = True) -> str:
+    # Inside a card (which is itself a link) the chip must be plain text:
+    # nested links break the layout in browsers.
+    if not link:
+        return f'<span class="chip{extra}" style="--h:{_hue(page_id)}">{_esc(name)}</span>'
+    return (f'<a class="chip{extra}" style="--h:{_hue(page_id)}" href="/site/p/{_esc(page_id)}">'
+            f'{_esc(name)}</a>')
+
+
+def _nav_pages() -> list:
+    init_hub_db()
+    with connect() as conn:
+        return conn.execute("""
+          SELECT p.id, p.name FROM fb_pages p WHERE p.enabled=1 AND EXISTS (
+            SELECT 1 FROM fb_drafts d WHERE d.page_id=p.id AND d.review_status IN ('approved','published'))
+          ORDER BY p.name""").fetchall()
+
+
+def _page(title: str, body_html: str, description: str = "", og_type: str = "website",
+          current_page: str | None = None) -> HTMLResponse:
+    pages = _nav_pages()
+    cats = ""
+    if pages:
+        cats = ('<nav class="cats" aria-label="Chuyên mục">'
+                + f'<a class="chip all{" on" if current_page is None else ""}" href="/site/">Tất cả</a>'
+                + "".join(_chip(p["id"], p["name"], " on" if p["id"] == current_page else "")
+                          for p in pages) + "</nav>")
     doc = f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>{_esc(title)}</title><meta name="description" content="{_esc(description)}">
 <meta property="og:title" content="{_esc(title)}"><meta property="og:description" content="{_esc(description)}">
-<meta property="og:type" content="{og_type}"><style>{STYLE}</style></head><body>
-<header><a href="/site/">{_esc(SITE_NAME)}</a></header><main>{body_html}</main>
-<footer>Bài viết là bản tóm tắt ngắn, được chọn lọc tự động từ các nguồn tin do trang lựa chọn
+<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{_esc(SITE_NAME)}">
+<style>{STYLE}</style></head><body>
+<header class="topbar"><div class="wrap">
+<a class="brand" href="/site/">{LOGO_SVG}<span><b>{_esc(SITE_NAME)}</b><small>Tin ngắn, đọc nhanh · luôn kèm bài gốc</small></span></a>
+{cats}</div></header>
+<main class="wrap">{body_html}</main>
+<footer class="wrap">Bài viết là bản tóm tắt ngắn, được chọn lọc tự động từ các nguồn tin do trang lựa chọn
 theo bộ quy tắc kiểm tra của trang; có thể được biên tập với sự hỗ trợ của AI và vẫn có thể có sai sót.
 Thông tin đầy đủ và chính xác nhất nằm ở bài gốc. Một số liên kết sản phẩm là liên kết tiếp thị;
 trang có thể nhận hoa hồng khi bạn mua hàng, giá bạn trả không đổi.
-<br><a href="/site/privacy">Chính sách quyền riêng tư</a> · <a href="/site/data-deletion">Yêu cầu xóa dữ liệu</a>
+<nav><a href="/site/">Trang chủ</a><a href="/site/privacy">Chính sách quyền riêng tư</a>
+<a href="/site/data-deletion">Yêu cầu xóa dữ liệu</a></nav>
 </footer></body></html>"""
     response = HTMLResponse(doc)
     response.headers["Content-Security-Policy"] = CSP
@@ -137,21 +254,36 @@ trang có thể nhận hoa hồng khi bạn mua hàng, giá bạn trả không �
     return response
 
 
-def _article_list(rows) -> str:
+def _article_list(rows, show_chip: bool = True) -> str:
     if not rows:
-        return '<p class="note">Chưa có bài viết.</p>'
-    return "".join(
-        f'<div class="card list"><a href="{_esc(article_path(r["id"], r["title"]))}">{_esc(r["title"])}</a>'
-        f'<div class="meta">{_esc(r["page_name"])} · {_esc((r["updated_at"] or "")[:10])}</div>'
-        f'<div class="note">{_esc(_summary(public_body(r["body"])))}</div></div>'
-        for r in rows)
+        return ('<div class="empty"><b>Chưa có bài viết</b>'
+                'Tin mới sẽ xuất hiện ở đây ngay khi được chọn lọc từ các nguồn uy tín.</div>')
+    out = []
+    for index, r in enumerate(rows):
+        text = public_body(r["body"])
+        href = _esc(article_path(r["id"], r["title"]))
+        chip = _chip(r["page_id"], r["page_name"], link=False) if show_chip else ""
+        meta = (f'<div class="meta">{chip}<span>{_esc(_when(r["updated_at"]))}</span>'
+                f'<span>· {_read_minutes(text)} phút đọc</span></div>')
+        if index == 0:
+            out.append(f'<a class="feature" style="--h:{_hue(r["page_id"])}" href="{href}">{meta}'
+                       f'<h2>{_esc(r["title"])}</h2><p>{_esc(_summary(text, 220))}</p>'
+                       f'<span class="more">Đọc tóm tắt →</span></a>')
+        else:
+            if index == 1:
+                out.append('<div class="list">')
+            out.append(f'<a class="card" href="{href}">{meta}<h3>{_esc(r["title"])}</h3>'
+                       f'<p>{_esc(_summary(text, 200))}</p></a>')
+    if len(rows) > 1:
+        out.append("</div>")
+    return "".join(out)
 
 
 def _list_query(where: str = "", params: tuple = ()) -> list:
     init_hub_db()
     with connect() as conn:
         return conn.execute(f"""
-          SELECT d.id, d.title, d.body, d.updated_at, p.name AS page_name
+          SELECT d.id, d.title, d.body, d.updated_at, p.id AS page_id, p.name AS page_name
           FROM fb_drafts d JOIN fb_pages p ON p.id=d.page_id
           WHERE d.review_status IN ('approved','published') AND p.enabled=1 {where}
           ORDER BY d.updated_at DESC LIMIT 100""", params).fetchall()
@@ -160,7 +292,9 @@ def _list_query(where: str = "", params: tuple = ()) -> list:
 @router.get("/", response_class=HTMLResponse)
 def site_home():
     rows = _list_query()
-    return _page(SITE_NAME, "<h1>Bài mới</h1>" + _article_list(rows),
+    intro = ('<section class="hello"><h1>Tin mới nhất</h1>'
+             '<p>Tóm tắt ngắn gọn từ các nguồn tin uy tín. Muốn đọc đầy đủ, bấm “Đọc bài gốc”.</p></section>')
+    return _page(SITE_NAME, intro + _article_list(rows),
                  "Tin tóm tắt từ nguồn chọn lọc, kèm liên kết bài gốc.")
 
 
@@ -173,8 +307,10 @@ def site_page(page_id: str):
     if page is None:
         raise HTTPException(404, "Không tìm thấy chuyên mục.")
     rows = _list_query("AND d.page_id=?", (page_id,))
-    return _page(f"{page['name']} · {SITE_NAME}",
-                 f"<h1>{_esc(page['name'])}</h1>" + _article_list(rows))
+    intro = (f'<section class="hello"><h1>{_esc(page["name"])}</h1>'
+             f'<p>{len(rows)} bài tóm tắt gần đây trong chuyên mục.</p></section>')
+    return _page(f"{page['name']} · {SITE_NAME}", intro + _article_list(rows, show_chip=False),
+                 f"Tin tóm tắt chuyên mục {page['name']}.", current_page=page["id"])
 
 
 def _original_sources(conn, draft) -> list[tuple[str, str]]:
@@ -241,31 +377,35 @@ def site_article(key: str):
 
     text = public_body(draft["body"])
     parts = [
-        f'<div class="meta"><a href="/site/p/{_esc(draft["pid"])}">{_esc(draft["page_name"])}</a>'
-        f' · {_esc((draft["updated_at"] or "")[:10])}</div>',
+        "<article>",
+        f'<div class="meta">{_chip(draft["pid"], draft["page_name"])}'
+        f'<span>{_esc(_when(draft["updated_at"]))}</span><span>· {_read_minutes(text)} phút đọc</span></div>',
         f"<h1>{_esc(draft['title'])}</h1>",
-        _paragraphs(text),
+        f'<div class="tldr"><div class="label">Tóm tắt nhanh</div>{_paragraphs(text)}</div>',
     ]
     if sources:
         first_url, first_name = sources[0]
         parts.append(
-            f'<p><a class="btn" href="{_esc(first_url)}" rel="noopener" target="_blank">'
-            f'Đọc bài gốc tại {_esc(first_name)}</a></p>')
+            f'<a class="btn" href="{_esc(first_url)}" rel="noopener" target="_blank">'
+            f'Đọc bài gốc tại {_esc(first_name)} ↗</a>'
+            '<p class="hint">Mở trang báo gốc để đọc đầy đủ và chính xác nhất.</p>')
         if len(sources) > 1:
-            parts.append("<h2>Các nguồn khác</h2><ul>" + "".join(
-                f'<li><a href="{_esc(u)}" rel="noopener" target="_blank">{_esc(n)}</a></li>'
+            parts.append('<h2 class="sec">Các nguồn khác</h2><ul class="sources">' + "".join(
+                f'<li><a href="{_esc(u)}" rel="noopener" target="_blank">{_esc(n)} ↗</a></li>'
                 for u, n in sources[1:]) + "</ul>")
     else:
-        parts.append('<p class="note">Bài này chưa có liên kết bài gốc.</p>')
+        parts.append('<p class="hint">Bài này chưa có liên kết bài gốc.</p>')
     if products:
         parts.append(
-            '<section class="products"><h2>Sản phẩm liên quan trên Shopee</h2>'
-            '<p class="note">Liên kết tiếp thị: trang có thể nhận hoa hồng nếu bạn mua hàng. '
-            'Bạn không cần nhấp để đọc bài.</p>' + "".join(
-                f'<div class="card"><a href="/go/{_esc(p["code"])}" rel="sponsored nofollow noopener" '
-                f'target="_blank">{_esc(p["label"])}</a></div>' for p in products)
-            + "</section>")
-    return _page(draft["title"], "".join(parts), _summary(text), "article")
+            '<section class="products"><h2 class="sec">Sản phẩm liên quan trên Shopee</h2>'
+            '<p class="disclose">Liên kết tiếp thị: trang có thể nhận hoa hồng nếu bạn mua hàng. '
+            'Bạn không cần nhấp để đọc bài.</p><div class="grid">' + "".join(
+                f'<a class="product" href="/go/{_esc(p["code"])}" rel="sponsored nofollow noopener" '
+                f'target="_blank">{_esc(p["label"])}<span>Xem trên Shopee ↗</span></a>' for p in products)
+            + "</div></section>")
+    parts.append(f'<a class="back" href="/site/p/{_esc(draft["pid"])}">← Thêm tin {_esc(draft["page_name"])}</a>')
+    parts.append("</article>")
+    return _page(draft["title"], "".join(parts), _summary(text), "article", current_page=draft["pid"])
 
 
 def _contact_html() -> str:
@@ -277,7 +417,7 @@ def _contact_html() -> str:
 @router.get("/privacy", response_class=HTMLResponse)
 def privacy_policy():
     contact = _contact_html()
-    body = f"""<h1>Chính sách quyền riêng tư</h1>
+    body = f"""<div class="page"><h1>Chính sách quyền riêng tư</h1>
 <p class="meta">Áp dụng cho website {_esc(SITE_NAME)} và các Facebook Page do trang quản lý.</p>
 <h2>1. Trang làm gì</h2>
 <p>Trang tổng hợp tiêu đề và đoạn trích ngắn từ các nguồn tin công khai (RSS), kèm liên kết tới bài gốc,
@@ -307,7 +447,7 @@ website đích thực hiện theo chính sách của họ.</p>
 <p>Trang không bán và không chia sẻ dữ liệu cá nhân. Nếu bật tính năng biên tập bằng AI, trang chỉ gửi
 tiêu đề và đoạn trích tin công khai tới nhà cung cấp AI, không gửi dữ liệu của người đọc.</p>
 <h2>6. Liên hệ và xóa dữ liệu</h2>
-<p>Liên hệ: {contact}. Hướng dẫn xóa dữ liệu: <a href="/site/data-deletion">xem tại đây</a>.</p>"""
+<p>Liên hệ: {contact}. Hướng dẫn xóa dữ liệu: <a href="/site/data-deletion">xem tại đây</a>.</p></div>"""
     return _page(f"Chính sách quyền riêng tư · {SITE_NAME}", body,
                  "Chính sách quyền riêng tư của trang.")
 
@@ -315,7 +455,7 @@ tiêu đề và đoạn trích tin công khai tới nhà cung cấp AI, không g
 @router.get("/data-deletion", response_class=HTMLResponse)
 def data_deletion():
     contact = _contact_html()
-    body = f"""<h1>Hướng dẫn yêu cầu xóa dữ liệu</h1>
+    body = f"""<div class="page"><h1>Hướng dẫn yêu cầu xóa dữ liệu</h1>
 <p>Trang không tạo tài khoản người dùng và không lưu thông tin cá nhân có thể nhận dạng trực tiếp của
 người đọc hay người dùng Facebook.</p>
 <h2>Người đọc website</h2>
@@ -327,5 +467,5 @@ dụng, bạn có thể gỡ ứng dụng trong Facebook: <em>Cài đặt và qu
 trang web</em>, chọn ứng dụng và bấm <em>Gỡ</em>. Khi chủ Page ngắt kết nối, mã truy cập của Page bị
 xóa khỏi máy chủ.</p>
 <h2>Gửi yêu cầu</h2>
-<p>Gửi email tới {contact} với tiêu đề “Yêu cầu xóa dữ liệu”. Trang sẽ phản hồi trong vòng 30 ngày.</p>"""
+<p>Gửi email tới {contact} với tiêu đề “Yêu cầu xóa dữ liệu”. Trang sẽ phản hồi trong vòng 30 ngày.</p></div>"""
     return _page(f"Yêu cầu xóa dữ liệu · {SITE_NAME}", body, "Hướng dẫn yêu cầu xóa dữ liệu.")

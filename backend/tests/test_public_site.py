@@ -197,3 +197,17 @@ def test_hub_admin_page_is_served_from_backend(tmp_path, monkeypatch):
         assert "Facebook Hub" in res.text and res.headers["x-frame-options"] == "DENY"
         # The page itself is public, but the API behind it still needs the key.
         assert client.get("/api/facebook-hub/dashboard").status_code == 401
+
+
+def test_article_cards_have_no_nested_links(tmp_path, monkeypatch):
+    import re as _re
+    from fastapi.testclient import TestClient
+    main = load_hub_app(tmp_path, monkeypatch)
+    import app.facebook_hub as hub
+    with TestClient(main.app) as client:
+        seed(hub)
+        home = client.get("/site/").text
+        # Each card/feature is one <a>; no other <a> may open before it closes.
+        for block in _re.findall(r'<a class="(?:feature|card)"[^>]*>(.*?)</a>', home, flags=_re.S):
+            assert "<a " not in block
+        assert 'class="chip' in home
