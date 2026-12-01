@@ -134,3 +134,28 @@ def test_commissions_manual_and_csv_import(tmp_path, monkeypatch):
         page_row = next(p for p in summary["pages"] if p["id"] == page_id)
         assert page_row["commission_pending"] == 12500
         assert page_row["commission_approved"] == 15000
+
+
+def test_visitor_ip_trusts_forwarded_header_only_from_private_peer():
+    from starlette.requests import Request
+    from app.affiliate_tracking import visitor_ip
+
+    def req(peer, header=None):
+        headers = [(b"x-real-client-ip", header.encode())] if header else []
+        return Request({"type": "http", "client": (peer, 1234), "headers": headers})
+
+    # From the Caddy container (private network): use the visitor IP Caddy passed on.
+    assert visitor_ip(req("172.18.0.5", "203.0.113.9")) == "203.0.113.9"
+    # A public peer cannot forge the header.
+    assert visitor_ip(req("8.8.8.8", "203.0.113.9")) == "8.8.8.8"
+    # Garbage in the header is ignored.
+    assert visitor_ip(req("172.18.0.5", "not-an-ip")) == "172.18.0.5"
+    assert visitor_ip(req("172.18.0.5")) == "172.18.0.5"
+
+
+def test_root_redirects_to_public_site(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    main = load_hub_app(tmp_path, monkeypatch)
+    with TestClient(main.app) as client:
+        res = client.get("/", follow_redirects=False)
+        assert res.status_code == 302 and res.headers["location"] == "/site/"

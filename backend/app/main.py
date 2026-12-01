@@ -129,6 +129,12 @@ def require_api_key(authorization: str | None = Header(default=None)) -> None:
         )
 
 
+@app.get("/", include_in_schema=False)
+def root_redirect():
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("/site/", status_code=302)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "ai-affiliate-studio-api", "version": "0.1.0"}

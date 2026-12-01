@@ -149,3 +149,29 @@ git pull && sudo docker compose --profile https up -d --build
 - Không đưa file `.env` lên GitHub (đã có trong `.gitignore`).
 - `META_TOKEN_ENCRYPTION_KEY` phải giữ nguyên và sao lưu; đổi khóa sẽ làm mất token Page đã lưu.
 - Cổng 8000 của API chỉ mở cho Caddy trong máy; người ngoài vào qua HTTPS cổng 443.
+
+## 7. Chạy sau Cloudflare (gói Free)
+
+Cloudflare đứng trước server: cấp HTTPS cho khách, chống tấn công, tăng tốc. Server vẫn tự có chứng chỉ riêng.
+
+1. Trên Cloudflare → **DNS**: bản ghi `A @ → IP server` và `A www → IP server`, lúc đầu để **DNS only** (đám mây xám).
+   Không sửa các bản ghi MX/TXT/CNAME của email.
+2. **SSL/TLS** → chế độ **Full (strict)**. Mục **Edge Certificates** → **Always Use HTTPS: tắt**
+   (server tự chuyển sang HTTPS; để tắt thì việc gia hạn chứng chỉ của server không bị chặn).
+3. Trên server (thư mục `backend/`):
+
+```bash
+git pull && bash scripts/cloudflare_ips.sh
+```
+
+```bash
+docker compose --profile https run --rm caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+```bash
+nohup docker compose --profile https up -d --build > /root/compose.log 2>&1 &
+```
+
+4. Mở `https://TÊN-MIỀN/site/` thấy trang tin là được. Sau đó đổi 2 bản ghi A sang **Proxied** (đám mây cam).
+5. Danh sách IP của Cloudflare thỉnh thoảng thay đổi: vài tháng chạy lại `bash scripts/cloudflare_ips.sh`
+   rồi `docker compose --profile https up -d`.

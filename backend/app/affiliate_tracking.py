@@ -369,6 +369,30 @@ def summary(days: int = 30):
     }
 
 
+def visitor_ip(request: Request) -> str:
+    """Real visitor IP for click de-duplication (hashed, never stored raw).
+
+    Behind Cloudflare + Caddy, Caddy sets X-Real-Client-IP from CF-Connecting-IP
+    only for requests that really come from Cloudflare. The header is trusted
+    only when the direct peer is a private address (the Caddy container or
+    localhost), so an outside client cannot forge it.
+    """
+    import ipaddress
+
+    peer = request.client.host if request.client else ""
+    forwarded = request.headers.get("x-real-client-ip", "").strip()
+    try:
+        peer_is_private = ipaddress.ip_address(peer).is_private
+    except ValueError:
+        peer_is_private = False
+    if forwarded and peer_is_private:
+        try:
+            return str(ipaddress.ip_address(forwarded))
+        except ValueError:
+            pass
+    return peer
+
+
 @public_router.get("/go/{code}", include_in_schema=False)
 def follow_short_link(code: str, request: Request):
     code = code.strip().lower()
@@ -383,7 +407,7 @@ def follow_short_link(code: str, request: Request):
         # Re-validate at redirect time in case the allow-list was tightened.
         target = validate_target(link["target_url"])
         ua = request.headers.get("user-agent", "")
-        ip = request.client.host if request.client else ""
+        ip = visitor_ip(request)
         stamp = now()
         day = stamp[:10]
         visitor = hashlib.sha256(

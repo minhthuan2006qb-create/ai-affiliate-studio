@@ -1,5 +1,22 @@
 # Automatic HTTPS for the Hub API and public site. SITE_DOMAIN comes from .env.
+# The site sits behind Cloudflare (proxied). Caddy trusts the visitor IP in
+# CF-Connecting-IP only for requests that arrive from Cloudflare's own ranges
+# (CLOUDFLARE_IPS, written by scripts/cloudflare_ips.sh), and passes it to the
+# API as X-Real-Client-IP for click counting.
+{
+	servers {
+		trusted_proxies static {$CLOUDFLARE_IPS}
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
 {$SITE_DOMAIN} {
 	encode gzip
-	reverse_proxy api:8000
+	reverse_proxy api:8000 {
+		header_up X-Real-Client-IP {client_ip}
+	}
+}
+
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
 }
