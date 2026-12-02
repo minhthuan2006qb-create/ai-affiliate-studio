@@ -122,7 +122,9 @@ def fetch_feed(url: str, client: httpx.Client | None = None) -> bytes:
     try:
         with client.stream("GET", url) as response:
             if response.is_redirect:
-                raise ValueError("Nguồn RSS chuyển hướng; cần khai báo URL đích trực tiếp.")
+                target = (response.headers.get("location") or "")[:300]
+                raise ValueError("Nguồn RSS chuyển hướng; hãy dùng thẳng địa chỉ đích"
+                                 + (f": {target}" if target else "."))
             response.raise_for_status()
             length = response.headers.get("content-length")
             if length and int(length) > MAX_FEED_BYTES:

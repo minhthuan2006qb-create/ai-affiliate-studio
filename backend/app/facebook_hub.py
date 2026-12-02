@@ -274,6 +274,27 @@ def create_source(payload: SourceCreate):
             "source_type": payload.source_type, "enabled": True}
 
 
+class FeedTest(BaseModel):
+    url: str = Field(min_length=10, max_length=1000)
+
+
+@router.post("/sources/test", dependencies=[Depends(require_hub_key)])
+def test_feed(payload: FeedTest):
+    """Try to read an RSS/Atom URL now and show what it contains. Saves nothing."""
+    from .source_worker import fetch_feed, parse_feed
+    url = payload.url.strip()
+    try:
+        items = parse_feed(fetch_feed(url), url)
+    except Exception as exc:  # network errors, HTTP errors, invalid XML
+        return {"ok": False, "url": url, "message": f"Không đọc được: {str(exc)[:300]}"}
+    if not items:
+        return {"ok": False, "url": url, "message": "Đọc được nhưng không có tin nào (có thể không phải link RSS)."}
+    with_summary = sum(1 for item in items if (item.get("summary") or "").strip())
+    return {"ok": True, "url": url, "count": len(items), "with_summary": with_summary,
+            "samples": [{"title": item["title"], "url": item["url"]} for item in items[:3]],
+            "message": f"Đọc được {len(items)} tin; {with_summary} tin có trích yếu."}
+
+
 @router.patch("/sources/{source_id}/trust", dependencies=[Depends(require_hub_key)])
 def update_source_trust(source_id: str, payload: SourceTrustUpdate):
     values = payload.model_dump()

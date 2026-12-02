@@ -291,3 +291,29 @@ def test_empty_hub_key_falls_back_to_api_key(tmp_path, monkeypatch):
                           headers={"Authorization": "Bearer main-key"}).status_code == 200
         assert client.get("/api/facebook-hub/dashboard",
                           headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+
+def test_feed_test_endpoint_reports_items_and_errors(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    main = load_hub_app(tmp_path, monkeypatch)
+    import app.source_worker as sw
+    rss = (b"<?xml version='1.0'?><rss version='2.0'><channel>"
+           b"<item><title>Tin A</title><link>https://a.example/1</link><description>Trich yeu tin A</description></item>"
+           b"<item><title>Tin B</title><link>https://a.example/2</link></item></channel></rss>")
+    monkeypatch.setattr(sw, "fetch_feed", lambda url: rss)
+    headers = {"Authorization": "Bearer hub-test-key"}
+    with TestClient(main.app) as client:
+        ok = client.post("/api/facebook-hub/sources/test", headers=headers,
+                         json={"url": "https://a.example/rss"}).json()
+        assert ok["ok"] and ok["count"] == 2 and ok["with_summary"] == 1
+        assert ok["samples"][0]["title"] == "Tin A"
+
+    def boom(url):
+        raise ValueError("HTTP 404")
+    monkeypatch.setattr(sw, "fetch_feed", boom)
+    with TestClient(main.app) as client:
+        bad = client.post("/api/facebook-hub/sources/test", headers=headers,
+                          json={"url": "https://a.example/missing"}).json()
+        assert bad["ok"] is False and "404" in bad["message"]
+        assert client.post("/api/facebook-hub/sources/test",
+                           json={"url": "https://a.example/rss"}).status_code == 401
