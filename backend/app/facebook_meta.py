@@ -198,6 +198,13 @@ def finish_meta_oauth(
                 continue
             existing = conn.execute("SELECT id FROM fb_pages WHERE meta_page_id=?",
                                      (item["id"],)).fetchone()
+            if not existing:
+                # A Page the owner already typed in by name: link it instead of duplicating.
+                matches = conn.execute("""SELECT id FROM fb_pages WHERE meta_page_id IS NULL
+                  AND lower(trim(name))=lower(trim(?))""", (item["name"],)).fetchall()
+                if len(matches) == 1:
+                    existing = matches[0]
+                    conn.execute("UPDATE fb_pages SET meta_page_id=? WHERE id=?", (item["id"], existing["id"]))
             if existing:
                 page_id = existing["id"]
                 conn.execute("UPDATE fb_pages SET name=?, connection_status='connected', updated_at=? WHERE id=?",
@@ -219,9 +226,18 @@ def finish_meta_oauth(
                 (page_id, item["id"], encrypt_token(item["access_token"]), ",".join(sorted(granted_permissions)), now(), now()))
             connected.append({"id": page_id, "name": item["name"]})
         log(conn, "meta.oauth_connected", f"connected={len(connected)}; skipped={len(skipped)}")
-    from fastapi.responses import JSONResponse
-    response = JSONResponse({"ok": True, "connected_pages": connected, "skipped_pages": skipped,
-            "message": "Đã lưu token Page ở dạng mã hóa phía máy chủ. Chưa tự đăng bài."})
+    import html as _html
+    from fastapi.responses import HTMLResponse
+    rows = "".join(f"<li>✅ {_html.escape(p['name'])}</li>" for p in connected)
+    rows += "".join(f"<li>⚠️ {_html.escape(n)} (tài khoản không có quyền tạo bài trên Page này)</li>" for n in skipped)
+    response = HTMLResponse(f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Đã kết nối Facebook</title>
+<style>body{{margin:0;padding:24px 18px;background:#0b0d12;color:#f1f5f9;font:16px/1.6 system-ui,sans-serif}}
+h1{{font-size:22px}}li{{margin:6px 0}}a{{display:inline-block;margin-top:18px;padding:12px 18px;border-radius:12px;
+background:linear-gradient(135deg,#8b5cf6,#ec4899);color:#fff;font-weight:800;text-decoration:none}}p{{color:#94a3b8}}</style>
+</head><body><h1>Đã kết nối {len(connected)} Page</h1><ul>{rows}</ul>
+<p>Token Page được mã hóa và chỉ lưu trên máy chủ. Hệ thống <b>chưa tự đăng bài</b> cho tới khi bạn bật “Tự đăng”.</p>
+<a href="/hub">← Quay lại trang quản lý</a></body></html>""")
     response.delete_cookie("fb_meta_oauth_state", path="/api/facebook-hub/meta")
     return response
 

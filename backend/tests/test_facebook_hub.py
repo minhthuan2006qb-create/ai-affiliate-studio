@@ -141,6 +141,9 @@ def test_meta_oauth_callback_encrypts_page_token_and_disconnects(tmp_path, monke
     }])
     headers = {"Authorization": "Bearer hub-test-key"}
     with TestClient(main.app) as client:
+        # The owner typed this Page in by name before connecting Meta.
+        typed = client.post("/api/facebook-hub/pages", headers=headers,
+                            json={"name": "  page oauth test "}).json()["id"]
         start = client.get("/api/facebook-hub/meta/connect", follow_redirects=False)
         assert start.status_code == 302
         query = parse_qs(urlparse(start.headers["location"]).query)
@@ -149,10 +152,13 @@ def test_meta_oauth_callback_encrypts_page_token_and_disconnects(tmp_path, monke
         callback = client.get("/api/facebook-hub/meta/callback",
                               params={"code": "temporary-code", "state": state})
         assert callback.status_code == 200
-        payload = callback.json()
-        assert len(payload["connected_pages"]) == 1
+        assert "Đã kết nối 1 Page" in callback.text and "Page OAuth Test" in callback.text
         assert "page-token-secret" not in callback.text
-        page_id = payload["connected_pages"][0]["id"]
+        with meta.connect() as conn:
+            pages = conn.execute("SELECT id, meta_page_id FROM fb_pages").fetchall()
+        # Linked to the typed-in Page instead of creating a duplicate.
+        assert len(pages) == 1 and pages[0]["id"] == typed and pages[0]["meta_page_id"] == "123456"
+        page_id = typed
         with meta.connect() as conn:
             saved = conn.execute("SELECT token_ciphertext FROM fb_meta_page_tokens WHERE page_id=?",
                                  (page_id,)).fetchone()
