@@ -323,3 +323,38 @@ def test_feed_test_endpoint_reports_items_and_errors(tmp_path, monkeypatch):
         assert bad["ok"] is False and "404" in bad["message"]
         assert client.post("/api/facebook-hub/sources/test",
                            json={"url": "https://a.example/rss"}).status_code == 401
+
+
+def test_system_user_import_stores_pages_without_app_secret(tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+    main = load_hub_app(tmp_path, monkeypatch)
+    monkeypatch.delenv("META_APP_ID", raising=False)
+    monkeypatch.delenv("META_APP_SECRET", raising=False)
+    monkeypatch.setenv("META_TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    import app.facebook_meta as meta
+    import app.import_system_user as isu
+    importlib.reload(isu)
+    token = "S" * 120
+    monkeypatch.setattr(isu, "_fetch_granted_permissions",
+                        lambda t: {"pages_show_list", "pages_read_engagement", "pages_manage_posts"})
+    monkeypatch.setattr(isu, "_fetch_pages", lambda t: [
+        {"id": f"9{i}", "name": f"Page {i}", "access_token": f"page-token-{i}", "tasks": ["CREATE_CONTENT"]}
+        for i in range(30)] + [{"id": "999", "name": "Chỉ xem", "access_token": "x", "tasks": ["ANALYZE"]}])
+    result = isu.import_with_token(token)
+    assert len(result["connected"]) == 30 and result["skipped"] == ["Chỉ xem"]
+    with meta.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM fb_pages WHERE connection_status='connected'").fetchone()[0] == 30
+        stored = [r[0] for r in conn.execute("SELECT token_ciphertext FROM fb_meta_page_tokens")]
+    assert all("page-token" not in s and token not in s for s in stored)
+    assert meta.decrypt_token(stored[0]).startswith("page-token-")
+    # Running again updates instead of duplicating.
+    assert len(isu.import_with_token(token)["connected"]) == 30
+    with meta.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM fb_pages").fetchone()[0] == 30
+
+    monkeypatch.setattr(isu, "_fetch_granted_permissions", lambda t: {"pages_show_list"})
+    import pytest
+    with pytest.raises(ValueError, match="pages_manage_posts"):
+        isu.import_with_token(token)
+    with pytest.raises(ValueError):
+        isu.import_with_token("short")

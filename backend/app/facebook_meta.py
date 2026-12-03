@@ -42,8 +42,13 @@ def _config() -> tuple[str, str, str, str]:
 
 
 def _cipher() -> Fernet:
-    _, _, _, key = _config()
-    return Fernet(key.encode("ascii"))
+    # Only the encryption key is needed to store/read tokens, so System User
+    # imports work even before the OAuth app settings are filled in.
+    key = os.getenv("META_TOKEN_ENCRYPTION_KEY", "").strip()
+    try:
+        return Fernet(key.encode("ascii"))
+    except Exception:
+        raise HTTPException(503, "META_TOKEN_ENCRYPTION_KEY chưa có hoặc không hợp lệ.")
 
 
 def encrypt_token(token: str) -> str:
@@ -133,6 +138,54 @@ def startup_meta_oauth() -> None:
     init_meta_oauth_db()
 
 
+REQUIRED_PERMISSIONS = {"pages_show_list", "pages_read_engagement", "pages_manage_posts"}
+
+
+def store_connected_pages(pages: list[dict], granted_permissions: set[str],
+                          via: str) -> tuple[list[dict], list[str]]:
+    """Save Pages and their (encrypted) Page tokens. Matches existing Pages by
+    Meta id first, then by exact name for Pages typed in by hand."""
+    import uuid
+    connected, skipped = [], []
+    with connect() as conn:
+        for item in pages:
+            tasks = set(item.get("tasks") or [])
+            if "CREATE_CONTENT" not in tasks:
+                skipped.append(item["name"])
+                continue
+            existing = conn.execute("SELECT id FROM fb_pages WHERE meta_page_id=?",
+                                     (item["id"],)).fetchone()
+            if not existing:
+                # A Page the owner already typed in by name: link it instead of duplicating.
+                matches = conn.execute("""SELECT id FROM fb_pages WHERE meta_page_id IS NULL
+                  AND lower(trim(name))=lower(trim(?))""", (item["name"],)).fetchall()
+                if len(matches) == 1:
+                    existing = matches[0]
+                    conn.execute("UPDATE fb_pages SET meta_page_id=? WHERE id=?", (item["id"], existing["id"]))
+            if existing:
+                page_id = existing["id"]
+                conn.execute("UPDATE fb_pages SET name=?, connection_status='connected', updated_at=? WHERE id=?",
+                             (item["name"], now(), page_id))
+            else:
+                page_id = str(uuid.uuid4())
+                stamp_now = now()
+                conn.execute("""INSERT INTO fb_pages
+                    (id,name,meta_page_id,connection_status,created_at,updated_at)
+                    VALUES(?,?,?,'connected',?,?)""",
+                    (page_id, item["name"], item["id"], stamp_now, stamp_now))
+            conn.execute("""INSERT INTO fb_meta_page_tokens
+                (page_id,meta_page_id,token_ciphertext,granted_scopes,connected_at,updated_at)
+                VALUES(?,?,?,?,?,?)
+                ON CONFLICT(page_id) DO UPDATE SET meta_page_id=excluded.meta_page_id,
+                  token_ciphertext=excluded.token_ciphertext,granted_scopes=excluded.granted_scopes,
+                  updated_at=excluded.updated_at""",
+                (page_id, item["id"], encrypt_token(item["access_token"]),
+                 ",".join(sorted(granted_permissions)), now(), now()))
+            connected.append({"id": page_id, "name": item["name"]})
+        log(conn, f"meta.{via}_connected", f"connected={len(connected)}; skipped={len(skipped)}")
+    return connected, skipped
+
+
 @router.get("/connect")
 def begin_meta_oauth():
     app_id, _, redirect_uri, _ = _config()
@@ -189,43 +242,7 @@ def finish_meta_oauth(
     pages = _fetch_pages(user_token)
     if not pages:
         raise HTTPException(403, "Không tìm thấy Page có quyền phù hợp trong tài khoản này.")
-    connected, skipped = [], []
-    with connect() as conn:
-        for item in pages:
-            tasks = set(item.get("tasks") or [])
-            if "CREATE_CONTENT" not in tasks:
-                skipped.append(item["name"])
-                continue
-            existing = conn.execute("SELECT id FROM fb_pages WHERE meta_page_id=?",
-                                     (item["id"],)).fetchone()
-            if not existing:
-                # A Page the owner already typed in by name: link it instead of duplicating.
-                matches = conn.execute("""SELECT id FROM fb_pages WHERE meta_page_id IS NULL
-                  AND lower(trim(name))=lower(trim(?))""", (item["name"],)).fetchall()
-                if len(matches) == 1:
-                    existing = matches[0]
-                    conn.execute("UPDATE fb_pages SET meta_page_id=? WHERE id=?", (item["id"], existing["id"]))
-            if existing:
-                page_id = existing["id"]
-                conn.execute("UPDATE fb_pages SET name=?, connection_status='connected', updated_at=? WHERE id=?",
-                             (item["name"], now(), page_id))
-            else:
-                import uuid
-                page_id = str(uuid.uuid4())
-                stamp_now = now()
-                conn.execute("""INSERT INTO fb_pages
-                    (id,name,meta_page_id,connection_status,created_at,updated_at)
-                    VALUES(?,?,?,'connected',?,?)""",
-                    (page_id, item["name"], item["id"], stamp_now, stamp_now))
-            conn.execute("""INSERT INTO fb_meta_page_tokens
-                (page_id,meta_page_id,token_ciphertext,granted_scopes,connected_at,updated_at)
-                VALUES(?,?,?,?,?,?)
-                ON CONFLICT(page_id) DO UPDATE SET meta_page_id=excluded.meta_page_id,
-                  token_ciphertext=excluded.token_ciphertext,granted_scopes=excluded.granted_scopes,
-                  updated_at=excluded.updated_at""",
-                (page_id, item["id"], encrypt_token(item["access_token"]), ",".join(sorted(granted_permissions)), now(), now()))
-            connected.append({"id": page_id, "name": item["name"]})
-        log(conn, "meta.oauth_connected", f"connected={len(connected)}; skipped={len(skipped)}")
+    connected, skipped = store_connected_pages(pages, granted_permissions, "oauth")
     import html as _html
     from fastapi.responses import HTMLResponse
     rows = "".join(f"<li>✅ {_html.escape(p['name'])}</li>" for p in connected)
