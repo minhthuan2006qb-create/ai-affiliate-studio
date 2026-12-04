@@ -100,6 +100,8 @@ def init_hub_db() -> None:
             "editorial_topics": "TEXT NOT NULL DEFAULT ''",
             "editorial_avoid": "TEXT NOT NULL DEFAULT ''",
             "editorial_guidance": "TEXT NOT NULL DEFAULT ''",
+            # Name of the Page on Facebook; `name` is the topic name shown in the Hub and website.
+            "meta_name": "TEXT NOT NULL DEFAULT ''",
         }.items():
             if column not in page_columns:
                 conn.execute(f"ALTER TABLE fb_pages ADD COLUMN {column} {declaration}")

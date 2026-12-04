@@ -164,15 +164,16 @@ def store_connected_pages(pages: list[dict], granted_permissions: set[str],
                     conn.execute("UPDATE fb_pages SET meta_page_id=? WHERE id=?", (item["id"], existing["id"]))
             if existing:
                 page_id = existing["id"]
-                conn.execute("UPDATE fb_pages SET name=?, connection_status='connected', updated_at=? WHERE id=?",
-                             (item["name"], now(), page_id))
+                # Keep the Hub/website topic name; only remember the Facebook name.
+                conn.execute("""UPDATE fb_pages SET meta_name=?, connection_status='connected', updated_at=?
+                  WHERE id=?""", (item["name"], now(), page_id))
             else:
                 page_id = str(uuid.uuid4())
                 stamp_now = now()
                 conn.execute("""INSERT INTO fb_pages
-                    (id,name,meta_page_id,connection_status,created_at,updated_at)
-                    VALUES(?,?,?,'connected',?,?)""",
-                    (page_id, item["name"], item["id"], stamp_now, stamp_now))
+                    (id,name,meta_name,meta_page_id,connection_status,created_at,updated_at)
+                    VALUES(?,?,?,?,'connected',?,?)""",
+                    (page_id, item["name"], item["name"], item["id"], stamp_now, stamp_now))
             conn.execute("""INSERT INTO fb_meta_page_tokens
                 (page_id,meta_page_id,token_ciphertext,granted_scopes,connected_at,updated_at)
                 VALUES(?,?,?,?,?,?)
