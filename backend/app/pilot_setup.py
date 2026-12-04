@@ -96,6 +96,16 @@ PILOTS = [
         ],
     },
 ]
+# A draft must contain one of these words to be auto-approved for the Page (empty = any).
+TOPIC_KEYWORDS = {
+    "Mẹo Vặt Nhà Mình": ("mẹo, bí quyết, mách, mẹo vặt, cách làm, cách nấu, cách chọn, cách giữ, "
+                          "cách bảo quản, cách vệ sinh, cách xử lý, cách khử, cách dùng, cách tiết kiệm, "
+                          "hướng dẫn, nhà bếp, làm sạch, vệ sinh nhà, dọn dẹp, giặt, khử mùi, bảo quản, "
+                          "đồ gia dụng, gia dụng, tiết kiệm điện, tiết kiệm nước, trồng cây, công thức, món ngon"),
+    "Bóng Đá Việt": ("bóng đá, đội tuyển, CLB, V-League, cầu thủ, HLV, World Cup, AFF, ASEAN Cup, U23, U22, "
+                     "U20, U19, U17, futsal, trận, ghi bàn, bàn thắng, thủ môn, tiền đạo, hậu vệ, tiền vệ, "
+                     "Premier League, Champions League, La Liga, Serie A"),
+}
 EXTRA_BLOCK_KEYWORDS = {"Bóng Đá Việt": "cá cược, cá độ, nhà cái, soi kèo, tỷ lệ kèo"}
 
 
@@ -195,7 +205,8 @@ def setup_pages(fetch=None, parse=None) -> list[dict]:
                     avatar_slug=pilot["avatar"], shopee_keyword=keyword, shopee_enabled=1, hashtags=tags)
         write_automation(page_id, AutomationSettings(
             auto_approve=True, max_age_hours=24,
-            extra_block_keywords=EXTRA_BLOCK_KEYWORDS.get(pilot["topic"], "")))
+            extra_block_keywords=EXTRA_BLOCK_KEYWORDS.get(pilot["topic"], ""),
+            topic_keywords=TOPIC_KEYWORDS.get(pilot["topic"], "")))
         with connect() as conn:
             auto = conn.execute("SELECT auto_publish FROM fb_pages WHERE id=?", (page_id,)).fetchone()[0]
         say(f"   Lịch đăng {', '.join(SCHEDULE_TIMES)} (bài ảnh, không link) · tự duyệt BẬT · "

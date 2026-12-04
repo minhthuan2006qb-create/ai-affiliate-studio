@@ -206,3 +206,27 @@ def test_horoscope_is_never_auto_approved_and_old_ones_are_pulled_back(tmp_path,
         decision = conn.execute("SELECT decision FROM fb_auto_decisions WHERE draft_id='d1'").fetchone()[0]
     assert states == {"d1": "held", "d2": "approved"} and decision == "revoked"
     assert aa.recheck_auto_approved() == 0
+
+
+def test_off_topic_drafts_are_held_and_pulled_back(tmp_path, monkeypatch):
+    load_hub_app(tmp_path, monkeypatch)
+    import app.facebook_hub as hub
+    from app import auto_approval as aa
+    aa.ensure_automation_schema()
+    stamp = hub.now()
+    with hub.connect() as conn:
+        conn.execute("INSERT INTO fb_pages(id,name,created_at,updated_at) VALUES('p1','Mẹo',?,?)", (stamp, stamp))
+    aa.write_automation("p1", aa.AutomationSettings(auto_approve=True, topic_keywords="mẹo, khử mùi"))
+    aa.write_automation("p1", aa.AutomationSettings(auto_approve=True))  # hub form without the field keeps it
+    with hub.connect() as conn:
+        settings = aa.get_page_automation(conn, "p1")
+        assert settings["topic_keywords"] == "mẹo, khử mùi"
+        for d, title in (("d1", "Thanh niên tham gia phục vụ APEC"), ("d2", "Cách khử mùi tủ lạnh")):
+            conn.execute("""INSERT INTO fb_drafts(id,page_id,title,body,review_status,created_at,updated_at)
+              VALUES(?,'p1',?,'Tóm tắt.','approved',?,?)""", (d, title, stamp, stamp))
+            conn.execute("""INSERT INTO fb_auto_decisions(draft_id,page_id,decision,reasons,decided_at)
+              VALUES(?,'p1','approved','[]',?)""", (d, stamp))
+    assert aa.off_topic(settings, "Thanh niên APEC") and not aa.off_topic(settings, "Mẹo hay")
+    assert aa.recheck_auto_approved() == 1
+    with hub.connect() as conn:
+        assert dict(conn.execute("SELECT id, review_status FROM fb_drafts").fetchall()) == {"d1": "held", "d2": "approved"}

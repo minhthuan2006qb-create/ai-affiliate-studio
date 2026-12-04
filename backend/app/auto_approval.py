@@ -78,13 +78,16 @@ def ensure_automation_schema() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_fb_auto_decisions_time ON fb_auto_decisions(decided_at);
         """)
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(fb_page_automation)")}
+        if "topic_keywords" not in cols:
+            conn.execute("ALTER TABLE fb_page_automation ADD COLUMN topic_keywords TEXT NOT NULL DEFAULT ''")
 
 
 def get_page_automation(conn, page_id: str) -> dict:
     row = conn.execute("SELECT * FROM fb_page_automation WHERE page_id=?", (page_id,)).fetchone()
     if row is None:
         return {"page_id": page_id, "auto_approve": False, "max_age_hours": 24,
-                "extra_block_keywords": "", "stopped_reason": ""}
+                "extra_block_keywords": "", "topic_keywords": "", "stopped_reason": ""}
     result = dict(row)
     result["auto_approve"] = bool(result["auto_approve"])
     return result
@@ -97,6 +100,12 @@ def _block_keywords(extra: str) -> list[tuple[str, str]]:
         if word:
             words.append(("từ khóa riêng của Page", word))
     return words
+
+
+def off_topic(settings: dict, text: str) -> bool:
+    """True when the Page requires topic words and none of them appears in the text."""
+    words = [w.strip() for w in re.split(r"[,\n]", settings.get("topic_keywords") or "") if w.strip()]
+    return bool(words) and not any(_keyword_regex(w).search(text) for w in words)
 
 
 def evaluate_draft(conn, draft, settings: dict) -> tuple[bool, list[str], list[str]]:
@@ -163,6 +172,10 @@ def evaluate_draft(conn, draft, settings: dict) -> tuple[bool, list[str], list[s
         failed.append("Chủ đề nhạy cảm, cần người kiểm tra: " + "; ".join(hits[:5]))
     else:
         passed.append("Không có từ khóa chủ đề nhạy cảm.")
+    if off_topic(settings, f"{draft['title'] or ''} {public_body(draft['body'] or '')}"):
+        failed.append("Không đúng chủ đề của Page (không có từ khóa chủ đề nào).")
+    elif settings.get("topic_keywords"):
+        passed.append("Đúng chủ đề của Page.")
 
     duplicate = find_duplicate(conn, draft["page_id"], draft["title"], draft["body"],
                                draft["source_url"], exclude_draft_id=draft["id"])
@@ -234,6 +247,8 @@ def recheck_auto_approved(days: int = 3) -> int:
             text = f"{draft['title'] or ''} {public_body(draft['body'] or '')}"
             hits = sorted({word for _, word in _block_keywords(settings["extra_block_keywords"])
                            if _keyword_regex(word).search(text)})
+            if not hits and off_topic(settings, text):
+                hits = ["không đúng chủ đề Page"]
             if not hits:
                 continue
             reason = "Gỡ tự động theo luật mới: " + ", ".join(hits[:5])
@@ -319,6 +334,7 @@ class AutomationSettings(BaseModel):
     auto_approve: bool = False
     max_age_hours: int = Field(default=24, ge=2, le=72)
     extra_block_keywords: str = Field(default="", max_length=2000)
+    topic_keywords: str | None = Field(default=None, max_length=2000)  # None keeps the current value
 
 
 @router.get("/pages/{page_id}/automation")
@@ -338,13 +354,17 @@ def write_automation(page_id: str, payload: AutomationSettings):
     with connect() as conn:
         if not conn.execute("SELECT 1 FROM fb_pages WHERE id=?", (page_id,)).fetchone():
             raise HTTPException(404, "Không tìm thấy Page.")
+        topic = payload.topic_keywords
+        if topic is None:
+            topic = get_page_automation(conn, page_id).get("topic_keywords") or ""
         conn.execute("""INSERT INTO fb_page_automation
-          (page_id,auto_approve,max_age_hours,extra_block_keywords,stopped_reason,updated_at)
-          VALUES(?,?,?,?,'',?) ON CONFLICT(page_id) DO UPDATE SET auto_approve=excluded.auto_approve,
+          (page_id,auto_approve,max_age_hours,extra_block_keywords,topic_keywords,stopped_reason,updated_at)
+          VALUES(?,?,?,?,?,'',?) ON CONFLICT(page_id) DO UPDATE SET auto_approve=excluded.auto_approve,
           max_age_hours=excluded.max_age_hours, extra_block_keywords=excluded.extra_block_keywords,
+          topic_keywords=excluded.topic_keywords,
           stopped_reason='', updated_at=excluded.updated_at""",
           (page_id, int(payload.auto_approve), payload.max_age_hours,
-           payload.extra_block_keywords.strip(), now()))
+           payload.extra_block_keywords.strip(), topic.strip(), now()))
         log(conn, "automation.settings_updated", f"{page_id}: auto_approve={payload.auto_approve}")
     return {"ok": True}
 
