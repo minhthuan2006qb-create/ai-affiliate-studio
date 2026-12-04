@@ -248,6 +248,11 @@ def _nav_pages() -> list:
           ORDER BY p.name""").fetchall()
 
 
+def _canonical(path: str) -> str:
+    base = public_base_url()
+    return f"{base}{path}" if base else ""
+
+
 def _page(title: str, body_html: str, description: str = "", og_type: str = "website",
           current_page: str | None = None, og_image: str = "", og_url: str = "") -> HTMLResponse:
     pages = _nav_pages()
@@ -505,7 +510,8 @@ def site_home():
         rest = [r for r in rows if r["id"] not in shown][:12]
         if rest:
             parts.append('<h2 class="sec">🕒 Tin mới khác</h2>' + _cards(rest))
-    return _page(SITE_NAME, "".join(parts), "Tin tóm tắt từ nguồn chọn lọc, kèm liên kết bài gốc.")
+    return _page(SITE_NAME, "".join(parts), "Tin tóm tắt từ nguồn chọn lọc, kèm liên kết bài gốc.",
+                 og_url=_canonical("/site/"))
 
 
 @router.get("/p/{page_id}", response_class=HTMLResponse)
@@ -521,7 +527,8 @@ def site_page(page_id: str):
              f'<p>{len(rows)} bài tóm tắt gần đây trong chuyên mục.</p></section>')
     body = _voucher_bar() + intro + (_cards(rows, show_chip=False) if rows else EMPTY)
     return _page(f"{page['name']} · {SITE_NAME}", body,
-                 f"Tin tóm tắt chuyên mục {page['name']}.", current_page=page["id"])
+                 f"Tin tóm tắt chuyên mục {page['name']}.", current_page=page["id"],
+                 og_url=_canonical(f"/site/p/{page['id']}"))
 
 
 @router.get("/uu-dai", response_class=HTMLResponse)
@@ -538,7 +545,7 @@ def site_deals():
     if not any(parts[1:]):
         parts.append('<div class="empty"><b>Chưa có ưu đãi</b>Quay lại sau để xem mã giảm giá và sự kiện mới.</div>')
     return _page(f"Săn deal Shopee · {SITE_NAME}", "".join(parts),
-                 "Mã giảm giá, flash sale và sản phẩm Shopee đang giảm.")
+                 "Mã giảm giá, flash sale và sản phẩm Shopee đang giảm.", og_url=_canonical("/site/uu-dai"))
 
 
 def _original_sources(conn, draft) -> list[tuple[str, str]]:

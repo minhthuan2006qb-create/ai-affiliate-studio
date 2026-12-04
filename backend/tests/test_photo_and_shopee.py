@@ -261,3 +261,13 @@ def test_robots_and_sitemap(tmp_path, monkeypatch):
         assert "Disallow: /api/" in robots and "Sitemap: https://tomtattin.id.vn/sitemap.xml" in robots
         xml = client.get("/sitemap.xml").text
         assert "https://tomtattin.id.vn/site/a/da-lat-mua-hoa-" in xml and "chua-duyet" not in xml
+
+
+def test_list_pages_declare_canonical_url(tmp_path, monkeypatch):
+    from tests.test_auto_approval import load_hub_app
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("SITE_DOMAIN", "tomtattin.id.vn")
+    main = load_hub_app(tmp_path, monkeypatch)
+    with TestClient(main.app) as client:
+        assert '<link rel="canonical" href="https://tomtattin.id.vn/site/">' in client.get("/site/").text
+        assert 'href="https://tomtattin.id.vn/site/uu-dai"' in client.get("/site/uu-dai").text

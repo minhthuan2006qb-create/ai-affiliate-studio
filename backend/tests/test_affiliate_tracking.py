@@ -158,4 +158,4 @@ def test_root_redirects_to_public_site(tmp_path, monkeypatch):
     main = load_hub_app(tmp_path, monkeypatch)
     with TestClient(main.app) as client:
         res = client.get("/", follow_redirects=False)
-        assert res.status_code == 302 and res.headers["location"] == "/site/"
+        assert res.status_code == 301 and res.headers["location"] == "/site/"
