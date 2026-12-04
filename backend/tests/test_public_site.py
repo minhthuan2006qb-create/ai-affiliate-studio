@@ -211,3 +211,42 @@ def test_article_cards_have_no_nested_links(tmp_path, monkeypatch):
         for block in _re.findall(r'<a class="(?:feature|card)"[^>]*>(.*?)</a>', home, flags=_re.S):
             assert "<a " not in block
         assert 'class="chip' in home
+
+
+def test_link_preview_image_and_og_tags(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("SITE_DOMAIN", "tomtattin.id.vn")
+    main = load_hub_app(tmp_path, monkeypatch)
+    import app.facebook_hub as hub
+    with TestClient(main.app) as client:
+        seed(hub)
+        page = client.get("/site/a/d1").text
+        assert 'property="og:image" content="https://tomtattin.id.vn/site/og/' in page
+        assert 'property="og:url" content="https://tomtattin.id.vn/site/a/' in page
+        image_path = page.split('property="og:image" content="https://tomtattin.id.vn', 1)[1].split('"', 1)[0]
+        img = client.get(image_path)
+        assert img.status_code == 200 and img.headers["content-type"] == "image/png"
+        assert img.content[:8] == b"\x89PNG\r\n\x1a\n"
+        from PIL import Image
+        import io
+        assert Image.open(io.BytesIO(img.content)).size == (1200, 630)
+        # Same visibility rules as the article: unapproved -> no image.
+        with hub.connect() as conn:
+            conn.execute("UPDATE fb_drafts SET review_status='held'")
+        assert client.get(image_path).status_code == 404
+
+
+def test_facebook_post_links_to_article_page_and_credits_source(monkeypatch):
+    from app.facebook_publisher import build_post_fields
+    from app.public_site import article_path
+    item = {"draft_id": "3f2a9c1b7d4e", "title": "Lễ hội pháo hoa", "source_name": "Báo A",
+            "source_url": "https://news.example/story",
+            "body": "Tóm tắt ngắn.\n\nGhi chú hệ thống: nội bộ."}
+    monkeypatch.setenv("SITE_DOMAIN", "tomtattin.id.vn")
+    fields = build_post_fields(item)
+    assert fields["link"] == "https://tomtattin.id.vn" + article_path("3f2a9c1b7d4e", "Lễ hội pháo hoa")
+    assert "Nguồn: Báo A" in fields["message"] and "Ghi chú hệ thống" not in fields["message"]
+    assert "/go/" not in fields["link"]  # never an affiliate link
+    monkeypatch.delenv("SITE_DOMAIN")
+    fallback = build_post_fields(item)
+    assert "link" not in fallback and "https://news.example/story" in fallback["message"]

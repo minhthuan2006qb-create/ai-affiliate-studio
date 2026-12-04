@@ -34,6 +34,12 @@ router = APIRouter(prefix="/site", tags=["Public website"], include_in_schema=Fa
 PUBLIC_STATUSES = ("approved", "published")
 SITE_NAME = os.getenv("PUBLIC_SITE_NAME", "Bản tin tổng hợp")
 CONTACT_EMAIL = os.getenv("PUBLIC_CONTACT_EMAIL", "").strip()
+
+
+def public_base_url() -> str:
+    """https://<SITE_DOMAIN> when the public domain is configured, else ''."""
+    domain = os.getenv("SITE_DOMAIN", "").strip().strip("/")
+    return f"https://{domain}" if domain and "/" not in domain else ""
 # Everything from these markers onward in an AI-written body is reviewer/internal
 # material (source list, "not independently verified" note) and is rendered
 # separately or dropped on the public page.
@@ -243,7 +249,7 @@ def _nav_pages() -> list:
 
 
 def _page(title: str, body_html: str, description: str = "", og_type: str = "website",
-          current_page: str | None = None) -> HTMLResponse:
+          current_page: str | None = None, og_image: str = "", og_url: str = "") -> HTMLResponse:
     pages = _nav_pages()
     cats = ""
     if pages:
@@ -256,7 +262,7 @@ def _page(title: str, body_html: str, description: str = "", og_type: str = "web
 <meta name="color-scheme" content="dark"><meta name="theme-color" content="#0b0d12">
 <title>{_esc(title)}</title><meta name="description" content="{_esc(description)}">
 <meta property="og:title" content="{_esc(title)}"><meta property="og:description" content="{_esc(description)}">
-<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{_esc(SITE_NAME)}">
+<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{_esc(SITE_NAME)}">{f'<meta property="og:url" content="{_esc(og_url)}"><link rel="canonical" href="{_esc(og_url)}">' if og_url else ""}{f'<meta property="og:image" content="{_esc(og_image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">' if og_image else ""}
 <style>{STYLE}</style></head><body>
 <header class="top"><div class="wrap"><div class="bar">
 <a class="logo" href="/site/"><span class="mark">{_esc(SITE_NAME[:1].upper())}</span>{_esc(SITE_NAME)}</a>
@@ -613,7 +619,26 @@ def site_article(key: str, request: Request):
         parts.append(_product_card(product))
     parts.append(_hot_list(_hot_rows({draft["id"]})))
     parts.append(f'<a class="back" href="/site/p/{_esc(draft["pid"])}">← Thêm tin {_esc(draft["page_name"])}</a>')
-    return _page(draft["title"], "".join(parts), _summary(text), "article", current_page=draft["pid"])
+    base = public_base_url()
+    og_image = f"{base}/site/og/{canonical.rsplit('/', 1)[-1]}.png" if base else ""
+    return _page(draft["title"], "".join(parts), _summary(text), "article", current_page=draft["pid"],
+                 og_image=og_image, og_url=f"{base}{canonical}" if base else "")
+
+
+@router.get("/og/{key}.png", include_in_schema=False)
+def site_article_image(key: str):
+    """Link-preview picture for an approved article (same visibility rules as the page)."""
+    from fastapi.responses import Response
+    from .og_image import render_og_png
+    init_hub_db()
+    with connect() as conn:
+        draft = _find_public_draft(conn, key)
+    if draft is None:
+        raise HTTPException(404, "Không có ảnh.")
+    domain = public_base_url().removeprefix("https://") or "tomtattin"
+    png = render_og_png(draft["title"], draft["page_name"], SITE_NAME, domain)
+    return Response(png, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 def _contact_html() -> str:

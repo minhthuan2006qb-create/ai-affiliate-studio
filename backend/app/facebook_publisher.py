@@ -45,7 +45,7 @@ def _claim_due_item(schedule_id: str) -> dict | None:
     with connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("""
-          SELECT q.*,d.title,d.body,d.source_url,d.review_status,d.page_id AS draft_page_id,
+          SELECT q.*,d.title,d.body,d.source_url,d.source_name,d.review_status,d.page_id AS draft_page_id,
                  p.name AS page_name,p.meta_page_id,p.enabled AS page_enabled,
                  p.auto_publish, p.connection_status,
                  t.meta_page_id AS token_meta_page_id,t.token_ciphertext,t.granted_scopes,
@@ -94,6 +94,28 @@ def _claim_due_item(schedule_id: str) -> dict | None:
         result = dict(row)
         result["publish_attempt_id"] = attempt_id
         return result
+
+
+def build_post_fields(item: dict) -> dict:
+    """Message + link for a Page post.
+
+    With a public domain configured, the post carries a link-preview card to the
+    article page on our site (summary, 'Đọc bài gốc' button, labelled Shopee
+    offers); the text credits the original outlet by name. Without a domain it
+    falls back to a text post that names the original source URL.
+    """
+    from .public_site import article_path, public_base_url, public_body
+    # Never post reviewer/system notes that live in the draft body.
+    message = item["title"].strip() + "\n\n" + public_body(item["body"] or "")
+    base = public_base_url()
+    if base:
+        source_name = (item.get("source_name") or "").strip()
+        if source_name:
+            message += f"\n\nNguồn: {source_name}"
+        return {"message": message, "link": base + article_path(item["draft_id"], item["title"])}
+    if item.get("source_url"):
+        message += "\n\nNguồn tham khảo: " + item["source_url"].strip()
+    return {"message": message}
 
 
 def _still_eligible_to_send(item: dict) -> bool:
@@ -160,15 +182,9 @@ def _preflight_and_publish(item: dict) -> dict:
             if not _still_eligible_to_send(item):
                 return {"schedule_id": schedule_id, "state": "blocked",
                         "message": "Điều kiện an toàn đã thay đổi trước khi gửi."}
-            from .public_site import public_body
-            # Never post reviewer/system notes that live in the draft body.
-            message = item["title"].strip() + "\n\n" + public_body(item["body"] or "")
-            if item.get("source_url"):
-                message += "\n\nNguồn tham khảo: " + item["source_url"].strip()
-            response = client.post(
-                f"{GRAPH_BASE}/{item['meta_page_id']}/feed",
-                data={"message": message, "access_token": token},
-            )
+            data = build_post_fields(item)
+            data["access_token"] = token
+            response = client.post(f"{GRAPH_BASE}/{item['meta_page_id']}/feed", data=data)
             response.raise_for_status()
             payload = response.json()
         post_id = payload.get("id") if isinstance(payload, dict) else None
