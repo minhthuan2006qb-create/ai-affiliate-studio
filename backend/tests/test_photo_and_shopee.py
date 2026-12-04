@@ -201,3 +201,63 @@ def test_card_preview_route(tmp_path, monkeypatch):
         response = client.get("/site/card/d1.png")
         assert response.status_code == 200 and response.headers["content-type"] == "image/png"
         assert client.get("/site/card/nope.png").status_code == 404
+
+
+def test_deal_post_links_to_deals_page_max_two_a_month(tmp_path, monkeypatch):
+    photo, _ = _seed(tmp_path, monkeypatch)
+    monkeypatch.setenv("SITE_DOMAIN", "tomtattin.id.vn")
+    from app import facebook_deal_poster as deals
+    from app import product_matcher as pm
+    from app.page_profile import set_profile
+    set_profile("p1", shopee_enabled=1, shopee_keyword="tai nghe")
+    pm.match_products(search=lambda k: [
+        {"item_id": "2", "name": "Tai nghe không dây", "image_url": "https://cf.shopee.vn/file/y",
+         "offer_link": "https://s.shopee.vn/good", "price_vnd": 199000, "sales": 5},
+        {"item_id": "3", "name": "Tai nghe chụp tai", "image_url": "https://cf.shopee.vn/file/z",
+         "offer_link": "https://s.shopee.vn/g2", "price_vnd": 299000, "sales": 4}])
+    with hub.connect() as conn:  # a second article gets the other product
+        conn.execute("""INSERT INTO fb_affiliate_links(id,code,page_id,label,target_url,created_at,updated_at,
+          image_url,price_vnd,source) VALUES('x','abcd2345','p1','Sạc nhanh','https://s.shopee.vn/s',?,?,
+          'https://cf.shopee.vn/file/s',99000,'shopee_api')""", (hub.now(), hub.now()))
+    slots = []
+    monkeypatch.setattr(deals, "_next_slots", lambda stamp, hours: slots)
+    soon = datetime.now(timezone.utc) + timedelta(hours=3)
+    slots[:] = [soon]
+    calls = []
+    result = deals.sync_deal_posts(_client(calls, post_id="111_7"))
+    assert result["scheduled"] == 1
+    body = calls[0].content.decode()
+    assert calls[0].url.path.endswith("/111/feed")
+    assert "link=https%3A%2F%2Ftomtattin.id.vn%2Fsite%2Fuu-dai" in body and "published=false" in body
+    # Same slot is never sent twice; a third slot in the month is refused by the cap.
+    deals.sync_deal_posts(_client(calls))
+    assert len(calls) == 1
+    slots[:] = [soon + timedelta(minutes=1)]
+    deals.sync_deal_posts(_client(calls))
+    slots[:] = [soon + timedelta(minutes=2)]
+    deals.sync_deal_posts(_client(calls))
+    assert len([c for c in calls if c.method == "POST"]) == 2
+    # Turning the Page's auto-publish off withdraws future deal posts.
+    with hub.connect() as conn:
+        conn.execute("UPDATE fb_pages SET auto_publish=0")
+    assert deals.sync_deal_posts(_client(calls))["cancelled"] == 2
+
+
+def test_robots_and_sitemap(tmp_path, monkeypatch):
+    from tests.test_auto_approval import load_hub_app
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("SITE_DOMAIN", "tomtattin.id.vn")
+    main = load_hub_app(tmp_path, monkeypatch)
+    with TestClient(main.app) as client:
+        import app.facebook_hub as h
+        stamp = h.now()
+        with h.connect() as conn:
+            conn.execute("INSERT INTO fb_pages(id,name,created_at,updated_at) VALUES('p1','Du Lịch',?,?)", (stamp, stamp))
+            conn.execute("""INSERT INTO fb_drafts(id,page_id,title,body,review_status,created_at,updated_at)
+              VALUES('d1','p1','Đà Lạt mùa hoa','Tóm tắt.','approved',?,?)""", (stamp, stamp))
+            conn.execute("""INSERT INTO fb_drafts(id,page_id,title,body,review_status,created_at,updated_at)
+              VALUES('d2','p1','Bài chưa duyệt','x','pending',?,?)""", (stamp, stamp))
+        robots = client.get("/robots.txt").text
+        assert "Disallow: /api/" in robots and "Sitemap: https://tomtattin.id.vn/sitemap.xml" in robots
+        xml = client.get("/sitemap.xml").text
+        assert "https://tomtattin.id.vn/site/a/da-lat-mua-hoa-" in xml and "chua-duyet" not in xml

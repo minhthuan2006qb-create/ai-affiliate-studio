@@ -722,3 +722,45 @@ xóa khỏi máy chủ.</p>
 <h2>Gửi yêu cầu</h2>
 <p>Gửi email tới {contact} với tiêu đề “Yêu cầu xóa dữ liệu”. Trang sẽ phản hồi trong vòng 30 ngày.</p></div>"""
     return _page(f"Yêu cầu xóa dữ liệu · {SITE_NAME}", body, "Hướng dẫn yêu cầu xóa dữ liệu.")
+
+
+seo_router = APIRouter(include_in_schema=False)
+
+
+@seo_router.get("/robots.txt")
+def robots_txt():
+    from fastapi.responses import PlainTextResponse
+    base = public_base_url()
+    lines = ["User-agent: *", "Allow: /site/", "Disallow: /api/", "Disallow: /hub", "Disallow: /go/"]
+    if base:
+        lines.append(f"Sitemap: {base}/sitemap.xml")
+    return PlainTextResponse("\n".join(lines) + "\n")
+
+
+@seo_router.get("/sitemap.xml")
+def sitemap_xml():
+    """Home, deals, topic pages and the latest public articles, for search engines."""
+    from fastapi.responses import Response
+    base = public_base_url()
+    if not base:
+        raise HTTPException(404, "Chưa cấu hình SITE_DOMAIN.")
+    init_hub_db()
+    with connect() as conn:
+        pages = conn.execute("""SELECT p.id, MAX(d.updated_at) AS last FROM fb_pages p
+          JOIN fb_drafts d ON d.page_id=p.id WHERE p.enabled=1
+            AND d.review_status IN ('approved','published') GROUP BY p.id""").fetchall()
+        articles = conn.execute("""SELECT d.id, d.title, d.updated_at FROM fb_drafts d
+          JOIN fb_pages p ON p.id=d.page_id WHERE p.enabled=1
+            AND d.review_status IN ('approved','published')
+          ORDER BY d.updated_at DESC LIMIT 2000""").fetchall()
+    urls = [(f"{base}/site/", None), (f"{base}/site/uu-dai", None)]
+    urls += [(f"{base}/site/p/{r['id']}", r["last"]) for r in pages]
+    urls += [(base + article_path(r["id"], r["title"]), r["updated_at"]) for r in articles]
+    body = ['<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for loc, last in urls:
+        mod = f"<lastmod>{_esc(last[:10])}</lastmod>" if last else ""
+        body.append(f"<url><loc>{_esc(loc)}</loc>{mod}</url>")
+    body.append("</urlset>")
+    return Response("\n".join(body), media_type="application/xml",
+                    headers={"Cache-Control": "public, max-age=3600"})

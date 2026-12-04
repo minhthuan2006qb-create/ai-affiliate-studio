@@ -99,8 +99,9 @@ def _automation_cycle() -> str:
 
 
 def _photo_cycle() -> str:
+    from .facebook_deal_poster import sync_deal_posts
     from .facebook_photo_poster import sync_photo_posts
-    return json.dumps(sync_photo_posts(), ensure_ascii=False)[:400]
+    return json.dumps({"photo": sync_photo_posts(), "deals": sync_deal_posts()}, ensure_ascii=False)[:400]
 
 
 def _shopee_cycle() -> str:

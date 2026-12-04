@@ -31,7 +31,7 @@ from .facebook_token_health import router as facebook_token_health_router
 from .facebook_publisher import router as facebook_publisher_router
 from .auto_approval import router as automation_router
 from .promotions import router as promotions_router
-from .public_site import router as public_site_router
+from .public_site import router as public_site_router, seo_router as public_seo_router
 from .page_issues import router as page_issues_router
 from .affiliate_tracking import router as affiliate_router, public_router as affiliate_public_router
 
@@ -52,6 +52,7 @@ app.include_router(automation_router)
 app.include_router(promotions_router)
 app.include_router(affiliate_public_router)
 app.include_router(public_site_router)
+app.include_router(public_seo_router)
 
 app.add_middleware(
     CORSMiddleware,
