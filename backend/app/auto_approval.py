@@ -270,7 +270,7 @@ def run_automation(limit_per_page: int = 30) -> dict:
                 summary["approved"] += 1
         with connect() as conn:
             if get_settings(conn, page_id)["enabled"]:
-                created = plan_page(conn, page_id, days=2, newest_first=True)
+                created = plan_page(conn, page_id, days=3, newest_first=True)
                 if created:
                     log(conn, "schedule.auto_planned", f"{page_id}: {len(created)} item(s)")
                 summary["scheduled"] += len(created)
@@ -321,7 +321,12 @@ def emergency_stop():
         pages = conn.execute("UPDATE fb_pages SET auto_publish=0, updated_at=? WHERE auto_publish=1",
                              (now(),)).rowcount
         log(conn, "automation.emergency_stop", f"auto_publish turned off on {pages} Page(s)", "warning")
-    return {"ok": True, "pages_auto_publish_off": pages,
+    try:
+        from .facebook_photo_poster import cancel_all_future
+        withdrawn = cancel_all_future("Dừng khẩn cấp bởi người quản trị.")
+    except Exception:  # noqa: BLE001 - the local stop above already took effect
+        withdrawn = None
+    return {"ok": True, "pages_auto_publish_off": pages, "facebook_scheduled_withdrawn": withdrawn,
             "note": "Đã tắt tự duyệt và tự đăng. Bật lại từng Page khi đã kiểm tra."}
 
 

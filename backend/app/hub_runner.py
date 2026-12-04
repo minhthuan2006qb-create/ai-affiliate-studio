@@ -98,12 +98,32 @@ def _automation_cycle() -> str:
             f"scheduled={result['scheduled']} stopped={len(result['stopped'])}")
 
 
+def _photo_cycle() -> str:
+    from .facebook_photo_poster import sync_photo_posts
+    return json.dumps(sync_photo_posts(), ensure_ascii=False)[:400]
+
+
+def _shopee_cycle() -> str:
+    from .product_matcher import import_campaigns, match_products
+    from .shopee_api import configured
+    if not configured():
+        return "skipped (Shopee Open API is not configured)"
+    products = match_products(40)
+    try:
+        campaigns = import_campaigns()
+    except Exception as exc:  # noqa: BLE001 - optional extra
+        campaigns = {"error": str(exc)[:120]}
+    return json.dumps({"products": products, "campaigns": campaigns}, ensure_ascii=False)[:400]
+
+
 def build_tasks(source_minutes: int) -> list[tuple[str, int, Callable[[], str]]]:
     return [
         ("sources", source_minutes * 60, _sources_cycle),
         ("automation", 300, _automation_cycle),
         ("schedule", 60, _schedule_cycle),
         ("publish", 30, _publish_cycle),
+        ("photo_posts", 600, _photo_cycle),
+        ("shopee", 1800, _shopee_cycle),
         ("token_health", 12 * 3600, _token_cycle),
     ]
 

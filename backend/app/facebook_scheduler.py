@@ -183,7 +183,8 @@ def plan_page(conn, page_id: str, days: int, newest_first: bool = False,
         drafts = [d for d in drafts if d["id"] in only_draft_ids]
     existing = conn.execute("""
       SELECT planned_at FROM fb_publish_schedule
-      WHERE page_id=? AND state IN ('queued','ready','publishing','published') ORDER BY planned_at
+      WHERE page_id=? AND state IN ('queued','ready','publishing','published','fb_scheduled','unknown')
+      ORDER BY planned_at
     """, (page_id,)).fetchall()
     occupied = [datetime.fromisoformat(row["planned_at"]).astimezone(zone) for row in existing]
     for draft in drafts:

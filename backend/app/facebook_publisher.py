@@ -59,6 +59,10 @@ def _claim_due_item(schedule_id: str) -> dict | None:
         """, (schedule_id,)).fetchone()
         if row is None:
             return None
+        has_profile = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fb_page_profile'").fetchone()
+        if has_profile and conn.execute("""SELECT 1 FROM fb_page_profile WHERE page_id=?
+              AND post_format='photo'""", (row["page_id"],)).fetchone():
+            return None  # photo Pages are sent ahead by facebook_photo_poster, never as link posts
         # Temporary operational gates leave the row ready so it can resume
         # automatically when the Page is re-enabled or reconnected.
         if (datetime.fromisoformat(row["planned_at"]) > datetime.now(timezone.utc) or

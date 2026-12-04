@@ -427,8 +427,9 @@ def _product_query(conn, where: str, params: tuple, limit: int = 1) -> list:
     cols = {row[1] for row in conn.execute("PRAGMA table_info(fb_affiliate_links)")}
     extra = ("image_url, price_vnd, original_price_vnd, note" if "image_url" in cols
              else "'' AS image_url, NULL AS price_vnd, NULL AS original_price_vnd, '' AS note")
+    not_campaign = "AND source!='shopee_campaign'" if "source" in cols else ""
     return conn.execute(f"""SELECT code, label, {extra} FROM fb_affiliate_links
-      WHERE enabled=1 AND {where}
+      WHERE enabled=1 {not_campaign} AND {where}
       ORDER BY (CASE WHEN {"image_url" if "image_url" in cols else "''"}!='' THEN 0 ELSE 1 END), created_at DESC
       LIMIT {int(limit)}""", params).fetchall()
 
@@ -437,6 +438,7 @@ def _product_for(conn, draft_id: str | None, page_id: str | None):
     """The article's own product, else the section's default, else the newest product."""
     for where, params in (("draft_id=?", (draft_id,)),
                           ("draft_id IS NULL AND page_id=?", (page_id,)),
+                          ("page_id=?", (page_id,)),
                           ("1=1", ())):
         if (where.startswith("draft_id=?") and not draft_id) or ("page_id=?" in where and not page_id):
             continue
@@ -639,6 +641,24 @@ def site_article_image(key: str):
     png = render_og_png(draft["title"], draft["page_name"], SITE_NAME, domain)
     return Response(png, media_type="image/png",
                     headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/card/{key}.png", include_in_schema=False)
+def site_post_card(key: str):
+    """The exact photo-post image used on Facebook for an approved article (preview)."""
+    from fastapi.responses import Response
+    from .facebook_photo_poster import render_for
+    from .page_profile import ensure_page_profile_schema, get_profile
+    init_hub_db()
+    ensure_page_profile_schema()
+    with connect() as conn:
+        draft = _find_public_draft(conn, key)
+        if draft is None:
+            raise HTTPException(404, "Không có ảnh.")
+        profile = get_profile(conn, draft["page_id"])
+    png = render_for(dict(draft), profile)
+    return Response(png, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
 
 def _contact_html() -> str:

@@ -20,6 +20,7 @@ you type DANG to confirm, and records it so it is never posted twice.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import re
@@ -32,7 +33,13 @@ import httpx
 from .facebook_hub import connect, init_hub_db, log, now
 
 AVATAR_DIR = Path(__file__).resolve().parent / "static" / "avatars"
-SCHEDULE_TIMES = ["08:30", "12:30", "17:30", "20:30"]
+SCHEDULE_TIMES = ["11:30", "20:00"]  # start slow: 2 photo posts a day per Page
+BRAND = {  # avatar slug -> (colour from, colour to, Shopee fallback keyword, hashtags)
+    "cong-nghe": ("#2563eb", "#7c3aed", "tai nghe bluetooth", "#CongNgheMoiNgay #CongNghe"),
+    "meo-vat": ("#f97316", "#e11d48", "đồ gia dụng tiện ích", "#MeoVatNhaMinh #MeoHay"),
+    "du-lich": ("#0d9488", "#0284c7", "vali kéo du lịch", "#DiDauChoiGi #DuLich"),
+    "bong-da": ("#dc2626", "#7f1d1d", "giày đá bóng", "#BongDaViet #BongDa"),
+}
 
 PILOTS = [
     {
@@ -179,11 +186,20 @@ def setup_pages(fetch=None, parse=None) -> list[dict]:
             working += 1
             say(f"   ✓ {name}: {message}")
         write_settings(page_id, ScheduleSettings(enabled=True, posting_times=SCHEDULE_TIMES,
-                                                 max_posts_per_day=4, min_interval_minutes=180))
+                                                 max_posts_per_day=2, min_interval_minutes=240))
+        with connect() as conn:  # re-plan local (not yet sent) slots with the new 2-a-day times
+            conn.execute("DELETE FROM fb_publish_schedule WHERE page_id=? AND state='queued'", (page_id,))
+        from .page_profile import set_profile
+        brand_from, brand_to, keyword, tags = BRAND[pilot["avatar"]]
+        set_profile(page_id, post_format="photo", brand_from=brand_from, brand_to=brand_to,
+                    avatar_slug=pilot["avatar"], shopee_keyword=keyword, shopee_enabled=1, hashtags=tags)
         write_automation(page_id, AutomationSettings(
             auto_approve=True, max_age_hours=24,
             extra_block_keywords=EXTRA_BLOCK_KEYWORDS.get(pilot["topic"], "")))
-        say(f"   Lịch đăng {', '.join(SCHEDULE_TIMES)} · tự duyệt BẬT · tự đăng Facebook vẫn TẮT · {working} nguồn")
+        with connect() as conn:
+            auto = conn.execute("SELECT auto_publish FROM fb_pages WHERE id=?", (page_id,)).fetchone()[0]
+        say(f"   Lịch đăng {', '.join(SCHEDULE_TIMES)} (bài ảnh, không link) · tự duyệt BẬT · "
+            f"tự đăng Facebook {'BẬT' if auto else 'TẮT'} · {working} nguồn")
         done.append({"page_id": page_id, "topic": pilot["topic"], "sources": working, "pilot": pilot})
     with connect() as conn:
         log(conn, "pilot.setup", f"pages={len(done)}")
@@ -203,6 +219,51 @@ def run_cycle() -> None:
     check_unchecked(limit=200)
     result = run_automation(limit_per_page=60)
     say(f"   Tự duyệt {result['approved']} bài · giữ lại {result['held']} · xếp lịch {result['scheduled']}")
+    from .shopee_api import ShopeeApiError, configured
+    if configured():
+        from .product_matcher import import_campaigns, match_products
+        try:
+            matched = match_products(60)
+            say(f"   Shopee: gắn sản phẩm cho {matched['matched']} bài"
+                + (f" · lỗi: {matched['errors'][0]}" if matched.get("errors") else ""))
+            say(f"   Shopee: thêm {import_campaigns()['imported']} chương trình khuyến mãi")
+        except ShopeeApiError as exc:
+            say(f"   ✗ Shopee: {exc}")
+    else:
+        say("   Shopee Open API chưa cấu hình — chưa tự gắn sản phẩm.")
+
+
+def set_auto_publish(done: list[dict], on: bool) -> None:
+    from .facebook_photo_poster import publishing_enabled
+    with connect() as conn:
+        for entry in done:
+            conn.execute("UPDATE fb_pages SET auto_publish=?, updated_at=? WHERE id=?",
+                         (int(on), now(), entry["page_id"]))
+        log(conn, "pilot.auto_publish", f"{'on' if on else 'off'} for {len(done)} page(s)")
+    say(f"\n▶ Tự đăng Facebook: {'BẬT' if on else 'TẮT'} cho {len(done)} Page thử nghiệm.")
+    if on and not publishing_enabled():
+        say("   ⚠️  META_PUBLISHING_ENABLED chưa bật trong .env nên vẫn CHƯA gửi bài. "
+            "Chạy: bash scripts/enable_publishing.sh")
+
+
+def preview(done: list[dict]) -> None:
+    from .facebook_photo_poster import ensure_photo_schema
+    from .public_site import article_path, public_base_url
+    from zoneinfo import ZoneInfo
+    ensure_photo_schema()
+    base = public_base_url()
+    say("\n▶ Bài sắp đăng (xem ảnh bằng link /site/card/…):")
+    for entry in done:
+        with connect() as conn:
+            rows = conn.execute("""SELECT q.planned_at, q.state, d.id, d.title FROM fb_publish_schedule q
+              JOIN fb_drafts d ON d.id=q.draft_id WHERE q.page_id=? AND q.state IN ('queued','fb_scheduled')
+              ORDER BY q.planned_at LIMIT 3""", (entry["page_id"],)).fetchall()
+        say(f"  {entry['topic']}:")
+        for r in rows:
+            when = datetime.fromisoformat(r["planned_at"]).astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
+            label = "đã lên lịch trên Facebook" if r["state"] == "fb_scheduled" else "chờ gửi"
+            card = base + article_path(r["id"], r["title"]).replace("/site/a/", "/site/card/") + ".png"
+            say(f"    {when:%d/%m %H:%M} · {label} · {r['title'][:60]}\n      {card}")
 
 
 def _graph(method: str, path: str, token: str, data: dict | None = None, files=None) -> tuple[bool, str]:
@@ -306,6 +367,8 @@ def main() -> int:
     parser.add_argument("--profile", action="store_true", help="also update Facebook about/website/photo")
     parser.add_argument("--post-test", action="store_true", help="post one test article (asks to confirm)")
     parser.add_argument("--skip-fetch", action="store_true", help="do not run a news cycle")
+    parser.add_argument("--auto-publish", choices=["on", "off"], help="turn Facebook auto-publishing on/off")
+    parser.add_argument("--preview", action="store_true", help="list upcoming posts with image links")
     args = parser.parse_args()
     done = setup_pages()
     if not done:
@@ -317,6 +380,10 @@ def main() -> int:
         update_profiles(done)
     if args.post_test:
         post_test(done)
+    if args.auto_publish:
+        set_auto_publish(done, args.auto_publish == "on")
+    if args.preview:
+        preview(done)
     from .public_site import public_base_url
     base = public_base_url()
     say("\nXong. Xem website: " + (f"{base}/site/" if base else "/site/"))
