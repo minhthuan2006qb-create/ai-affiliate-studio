@@ -183,3 +183,26 @@ def test_emergency_stop_and_auto_stop_on_failures(tmp_path, monkeypatch):
         assert result["stopped"] == ["p1"]
         settings = client.get("/api/facebook-hub/pages/p1/automation", headers=HEADERS).json()
         assert settings["auto_approve"] is False and "Tự dừng" in settings["stopped_reason"]
+
+
+def test_horoscope_is_never_auto_approved_and_old_ones_are_pulled_back(tmp_path, monkeypatch):
+    load_hub_app(tmp_path, monkeypatch)
+    import app.facebook_hub as hub
+    from app import auto_approval as aa
+    aa.ensure_automation_schema()
+    stamp = hub.now()
+    with hub.connect() as conn:
+        conn.execute("INSERT INTO fb_pages(id,name,created_at,updated_at) VALUES('p1','Mẹo',?,?)", (stamp, stamp))
+        conn.execute("""INSERT INTO fb_drafts(id,page_id,title,body,review_status,created_at,updated_at)
+          VALUES('d1','p1','Tử vi ngày 5 tháng 12 tuổi Dậu','Tóm tắt dài.','approved',?,?)""", (stamp, stamp))
+        conn.execute("""INSERT INTO fb_drafts(id,page_id,title,body,review_status,created_at,updated_at)
+          VALUES('d2','p1','Cách khử mùi tủ lạnh','Tóm tắt dài.','approved',?,?)""", (stamp, stamp))
+        for d in ("d1", "d2"):
+            conn.execute("""INSERT INTO fb_auto_decisions(draft_id,page_id,decision,reasons,decided_at)
+              VALUES(?,'p1','approved','[]',?)""", (d, stamp))
+    assert aa.recheck_auto_approved() == 1
+    with hub.connect() as conn:
+        states = dict(conn.execute("SELECT id, review_status FROM fb_drafts").fetchall())
+        decision = conn.execute("SELECT decision FROM fb_auto_decisions WHERE draft_id='d1'").fetchone()[0]
+    assert states == {"d1": "held", "d2": "approved"} and decision == "revoked"
+    assert aa.recheck_auto_approved() == 0

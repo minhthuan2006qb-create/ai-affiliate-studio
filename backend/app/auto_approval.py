@@ -47,6 +47,8 @@ SENSITIVE_KEYWORDS: dict[str, tuple[str, ...]] = {
     "y tế/thuốc": ("thuốc", "chữa khỏi", "vắc xin", "vaccine", "dịch bệnh", "ung thư", "thực phẩm chức năng"),
     "thương vong": ("tử vong", "thiệt mạng", "thương vong", "tử nạn", "thi thể", "mất tích"),
     "tội phạm/pháp lý": ("bắt giữ", "khởi tố", "truy nã", "nghi phạm", "bị can", "bị cáo", "lừa đảo", "án mạng"),
+    "mê tín/không kiểm chứng": ("tử vi", "con giáp", "phong thủy", "xem bói", "cung hoàng đạo",
+                                "sao chiếu mệnh", "giải hạn", "xem tướng", "thần số học", "tuổi xung"),
     "tài chính đầu tư": ("chứng khoán", "tiền ảo", "tiền điện tử", "bitcoin", "đa cấp", "lợi nhuận cam kết"),
 }
 
@@ -208,6 +210,41 @@ def _auto_stop_if_failing(conn, page_id: str) -> str | None:
     return None
 
 
+def recheck_auto_approved(days: int = 3) -> int:
+    """Pull back auto-approved, not yet published drafts that today's rules would hold.
+
+    Used when the keyword rules get stricter. The draft goes back to 'held' and is
+    marked 'revoked' so it is never auto-approved again; a post already scheduled on
+    Facebook for it is withdrawn by the photo poster on its next pass.
+    """
+    from .facebook_scheduler import init_scheduler_db
+    from .public_site import public_body
+    ensure_automation_schema()
+    init_scheduler_db()
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    pulled = 0
+    with connect() as conn:
+        rows = conn.execute("""SELECT d.* FROM fb_drafts d
+          JOIN fb_auto_decisions a ON a.draft_id=d.id AND a.decision='approved'
+          WHERE d.review_status='approved' AND d.updated_at>=?
+            AND NOT EXISTS (SELECT 1 FROM fb_publish_schedule q WHERE q.draft_id=d.id AND q.state='published')""",
+          (since,)).fetchall()
+        for draft in rows:
+            settings = get_page_automation(conn, draft["page_id"])
+            text = f"{draft['title'] or ''} {public_body(draft['body'] or '')}"
+            hits = sorted({word for _, word in _block_keywords(settings["extra_block_keywords"])
+                           if _keyword_regex(word).search(text)})
+            if not hits:
+                continue
+            reason = "Gỡ tự động theo luật mới: " + ", ".join(hits[:5])
+            conn.execute("UPDATE fb_drafts SET review_status='held', review_reason=?, updated_at=? WHERE id=?",
+                         (reason, now(), draft["id"]))
+            _record(conn, draft, "revoked", [reason])
+            log(conn, "draft.auto_revoked", f"{draft['id']}: {reason}")
+            pulled += 1
+    return pulled
+
+
 def run_automation(limit_per_page: int = 30) -> dict:
     """Evaluate held/pending drafts of opted-in Pages, approve the clean ones, schedule them."""
     from .evidence_checker import check_draft
@@ -218,7 +255,8 @@ def run_automation(limit_per_page: int = 30) -> dict:
     ensure_automation_schema()
     init_scheduler_db()
     ensure_processing_schema()
-    summary = {"pages": 0, "approved": 0, "held": 0, "scheduled": 0, "stopped": []}
+    summary = {"pages": 0, "approved": 0, "held": 0, "scheduled": 0, "stopped": [],
+               "revoked": recheck_auto_approved()}
     with connect() as conn:
         pages = conn.execute("""SELECT p.id FROM fb_pages p JOIN fb_page_automation a ON a.page_id=p.id
           WHERE p.enabled=1 AND a.auto_approve=1""").fetchall()
