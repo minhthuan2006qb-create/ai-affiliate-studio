@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import ipaddress
+import re
 import os
 import socket
 import sqlite3
@@ -158,6 +160,55 @@ def _child_text(element: ET.Element, names: tuple[str, ...]) -> str:
     return ""
 
 
+_TAG = re.compile(r"<[^>]{0,500}>")
+
+
+def clean_text(value: str | None) -> str:
+    """Feed text -> plain readable text.
+
+    Some outlets send Vietnamese letters as HTML entities ("t&iacute;nh"),
+    sometimes encoded twice, and put <img>/<a> markup inside descriptions.
+    """
+    text = str(value or "")
+    for _ in range(3):
+        decoded = html.unescape(text)
+        if decoded == text:
+            break
+        text = decoded
+    text = _TAG.sub(" ", text)
+    text = html.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def repair_stored_text(path: Path | None = None) -> int:
+    """One-off cleanup of items/drafts saved before clean_text existed. Safe to rerun."""
+    from .facebook_scheduler import draft_content_hash
+    ensure_schema(path)
+    changed = 0
+    with connect(path) as conn:
+        rows = conn.execute("""SELECT id, title, summary FROM fb_source_items
+          WHERE title LIKE '%&%;%' OR summary LIKE '%&%;%' OR summary LIKE '%<%'""").fetchall()
+        for row in rows:
+            conn.execute("UPDATE fb_source_items SET title=?, summary=? WHERE id=?",
+                         (clean_text(row["title"])[:300] or row["title"],
+                          clean_text(row["summary"]) or None, row["id"]))
+            changed += 1
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "fb_drafts" in tables:
+            drafts = conn.execute("""SELECT id, title, body, source_url FROM fb_drafts
+              WHERE title LIKE '%&%;%' OR body LIKE '%&%;%' OR body LIKE '%<%>%'""").fetchall()
+            for d in drafts:
+                title = clean_text(d["title"]) or d["title"]
+                body = "\n".join(clean_text(line) for line in (d["body"] or "").split("\n"))
+                conn.execute("UPDATE fb_drafts SET title=?, body=? WHERE id=?", (title, body, d["id"]))
+                if "fb_publish_schedule" in tables:
+                    new_hash = draft_content_hash({"title": title, "body": body, "source_url": d["source_url"]})
+                    conn.execute("""UPDATE fb_publish_schedule SET content_hash=?
+                      WHERE draft_id=? AND state IN ('queued','ready')""", (new_hash, d["id"]))
+                changed += 1
+    return changed
+
+
 def parse_feed(xml_bytes: bytes, feed_url: str) -> list[dict[str, str | None]]:
     upper = xml_bytes.upper()
     if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
@@ -172,13 +223,13 @@ def parse_feed(xml_bytes: bytes, feed_url: str) -> list[dict[str, str | None]]:
         local = element.tag.rsplit("}", 1)[-1].lower()
         if local not in {"item", "entry"}:
             continue
-        title = _child_text(element, ("title",))
+        title = clean_text(_child_text(element, ("title",)))
         link = _child_text(element, ("link",))
         if not link:
             continue
         if not title:
             title = link
-        summary = _child_text(element, ("description", "summary", "content", "encoded"))
+        summary = clean_text(_child_text(element, ("description", "summary", "content", "encoded")))
         published = _child_text(element, ("pubdate", "published", "updated", "date"))
         if len(summary) > 1200:
             summary = summary[:1200]

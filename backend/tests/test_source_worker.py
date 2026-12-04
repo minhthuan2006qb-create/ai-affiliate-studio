@@ -60,3 +60,33 @@ def test_atom_feed_parsing():
     assert len(items) == 1
     assert items[0]["url"] == "https://example.org/story"
     assert items[0]["summary"] == "Brief"
+
+
+def test_clean_text_decodes_entities_and_strips_markup():
+    from app.source_worker import clean_text, parse_feed
+    assert clean_text("4 t&iacute;nh năng hữu &iacute;ch tr&ecirc;n iPhone") == "4 tính năng hữu ích trên iPhone"
+    assert clean_text("t&amp;iacute;nh") == "tính"
+    assert clean_text('<a href="x"><img src="y"></a> Nội dung &quot;hay&quot;') == 'Nội dung "hay"'
+    xml = ("<rss><channel><item><title>M&amp;ecirc;o hay</title><link>https://a.vn/1</link>"
+           "<description><![CDATA[<img src='a.jpg'/> T&oacute;m tắt]]></description></item></channel></rss>")
+    item = parse_feed(xml.encode(), "https://a.vn/rss")[0]
+    assert item["title"] == "Mêo hay" and item["summary"] == "Tóm tắt"
+
+
+def test_repair_stored_text_fixes_old_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv("FACEBOOK_HUB_DB", str(tmp_path / "hub.sqlite3"))
+    import importlib
+    import app.facebook_hub as hub
+    importlib.reload(hub)
+    hub.init_hub_db()
+    from app import source_worker as sw
+    stamp = hub.now()
+    with hub.connect() as conn:
+        conn.execute("INSERT INTO fb_pages(id,name,created_at,updated_at) VALUES('p','P',?,?)", (stamp, stamp))
+        conn.execute("""INSERT INTO fb_drafts(id,page_id,source_url,title,body,created_at,updated_at)
+          VALUES('d','p','https://a.vn/1','t&iacute;nh năng','Hữu &iacute;ch',?,?)""", (stamp, stamp))
+    assert sw.repair_stored_text() >= 1
+    with hub.connect() as conn:
+        row = conn.execute("SELECT title, body FROM fb_drafts WHERE id='d'").fetchone()
+    assert tuple(row) == ("tính năng", "Hữu ích")
+    assert sw.repair_stored_text() == 0

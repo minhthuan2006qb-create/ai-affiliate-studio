@@ -41,8 +41,13 @@ PILOTS = [
         "tone": "Trẻ trung, rõ ràng, dễ hiểu với người không rành kỹ thuật",
         "topics": "Công nghệ\nĐiện thoại\nỨng dụng\nThiết bị thông minh",
         "feeds": [
-            ("VnExpress Số hóa", "https://vnexpress.net/rss/so-hoa.rss", "vnexpress"),
-            ("Dân trí Sức mạnh số", "https://dantri.com.vn/rss/suc-manh-so.rss", "dantri"),
+            ("VnExpress Công nghệ", ["https://vnexpress.net/rss/so-hoa.rss",
+                                     "https://vnexpress.net/rss/khoa-hoc-cong-nghe.rss",
+                                     "https://vnexpress.net/rss/cong-nghe.rss"], "vnexpress"),
+            ("Dân trí Công nghệ", ["https://dantri.com.vn/rss/suc-manh-so.rss",
+                                   "https://dantri.com.vn/rss/cong-nghe.rss"], "dantri"),
+            ("VietNamNet Công nghệ", ["https://vietnamnet.vn/rss/cong-nghe.rss",
+                                      "https://vietnamnet.vn/cong-nghe.rss"], "vietnamnet"),
             ("Thanh Niên Công nghệ", "https://thanhnien.vn/rss/cong-nghe.rss", "thanhnien"),
             ("Tuổi Trẻ Nhịp sống số", "https://tuoitre.vn/rss/nhip-song-so.rss", "tuoitre"),
         ],
@@ -136,6 +141,10 @@ def setup_pages(fetch=None, parse=None) -> list[dict]:
     from .facebook_scheduler import ScheduleSettings, write_settings
 
     init_hub_db()
+    from .source_worker import repair_stored_text
+    repaired = repair_stored_text()
+    if repaired:
+        say(f"Đã sửa chữ bị lỗi mã HTML ở {repaired} tin/bài cũ.")
     done = []
     for pilot in PILOTS:
         with connect() as conn:
@@ -153,8 +162,12 @@ def setup_pages(fetch=None, parse=None) -> list[dict]:
                now(), page_id))
         say(f"\n▶ {meta_name} → {pilot['topic']}")
         working = 0
-        for name, url, group in pilot["feeds"]:
-            final_url, message = check_feed(url, fetch, parse)
+        for name, urls, group in pilot["feeds"]:
+            final_url, message = None, ""
+            for url in ([urls] if isinstance(urls, str) else urls):
+                final_url, message = check_feed(url, fetch, parse)
+                if final_url:
+                    break
             if not final_url:
                 say(f"   ✗ {name}: {message}")
                 continue

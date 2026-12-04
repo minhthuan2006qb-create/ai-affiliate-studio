@@ -50,14 +50,14 @@ def test_setup_pages_keeps_facebook_name_and_adds_sources(tmp_path, monkeypatch)
 
     done = pilot.setup_pages(fetch, lambda raw, u: [{"title": "t", "summary": "s", "url": "https://n/1"}])
     assert [d["topic"] for d in done] == ["Công Nghệ Mỗi Ngày"]
-    assert done[0]["sources"] == 3
+    assert done[0]["sources"] == 4
     with hub.connect() as conn:
         page = conn.execute("SELECT * FROM fb_pages WHERE id='p1'").fetchone()
         assert page["name"] == "Công Nghệ Mỗi Ngày" and page["meta_name"] == "John Padilla"
         sources = conn.execute("""SELECT s.trust_level, s.publisher_group FROM fb_page_sources ps
           JOIN fb_sources s ON s.id=ps.source_id WHERE ps.page_id='p1'""").fetchall()
         assert {r["trust_level"] for r in sources} == {"established"}
-        assert len({r["publisher_group"] for r in sources}) == 3
+        assert len({r["publisher_group"] for r in sources}) == 4
         assert conn.execute("SELECT auto_approve FROM fb_page_automation WHERE page_id='p1'").fetchone()[0] == 1
         assert conn.execute("SELECT enabled FROM fb_page_schedule_settings WHERE page_id='p1'").fetchone()[0] == 1
         assert conn.execute("SELECT auto_publish FROM fb_pages WHERE id='p1'").fetchone()[0] == 0
@@ -65,7 +65,7 @@ def test_setup_pages_keeps_facebook_name_and_adds_sources(tmp_path, monkeypatch)
     again = pilot.setup_pages(fetch, lambda raw, u: [{"title": "t", "summary": "s", "url": "https://n/1"}])
     assert again[0]["page_id"] == "p1"
     with hub.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM fb_page_sources WHERE page_id='p1'").fetchone()[0] == 3
+        assert conn.execute("SELECT COUNT(*) FROM fb_page_sources WHERE page_id='p1'").fetchone()[0] == 4
 
 
 def test_post_test_requires_typed_confirmation(tmp_path, monkeypatch):

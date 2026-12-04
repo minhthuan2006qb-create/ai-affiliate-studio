@@ -134,6 +134,10 @@ def main() -> None:
     if args.source_interval_minutes < 5:
         parser.error("--source-interval-minutes không được nhỏ hơn 5 để tránh gây tải nguồn.")
     ensure_heartbeat_schema()
+    from .source_worker import repair_stored_text
+    repaired = repair_stored_text()
+    if repaired:
+        print(json.dumps({"runner": "repaired_text", "rows": repaired}), flush=True)
     tasks = build_tasks(args.source_interval_minutes)
     next_run = {name: 0.0 for name, _, _ in tasks}
     print(json.dumps({"runner": "started", "tasks": [t[0] for t in tasks]}), flush=True)
