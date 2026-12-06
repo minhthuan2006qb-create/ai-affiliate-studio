@@ -1,141 +1,31 @@
-/* Nút "Lưu Shopee": chạy trên trang sản phẩm shopee.vn, lưu link tất cả ảnh + video vào danh sách, xuất CSV. */
-(function () {
-  var KEY = 'aasShopeeMedia', ID = 'aas-panel';
-  if (!/shopee\.vn$/.test(location.hostname)) { alert('Hãy mở một trang sản phẩm trên shopee.vn rồi bấm nút này.'); return; }
-
-  function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
-  function save(d) { localStorage.setItem(KEY, JSON.stringify(d)); }
-  function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
-
-  function ids() {
-    var u = decodeURIComponent(location.href);
-    var m = u.match(/-i\.(\d+)\.(\d+)/) || u.match(/\/product\/(\d+)\/(\d+)/);
-    return m ? { shopId: m[1], itemId: m[2] } : null;
-  }
-
-  function name() {
-    var og = document.querySelector('meta[property="og:title"]');
-    var t = (og && og.content) || document.title || '';
-    return t.replace(/\s*\|\s*Shopee.*$/i, '').trim();
-  }
-
-  /* Ảnh: chỉ lấy ảnh ở phần đầu trang (bộ ảnh + phân loại), bỏ ảnh đánh giá/gợi ý bên dưới */
-  var IMG_RE = /(?:susercontent\.com|cf\.shopee\.vn)\/file\/([^@?"'\s)\/,]+)/g;
-  function hashOf(s) {
-    var out = [], m; IMG_RE.lastIndex = 0;
-    while ((m = IMG_RE.exec(s))) out.push(m[1].replace(/\.(webp|jpe?g|png)$/i, '').replace(/_tn$/, ''));
-    return out;
-  }
-  function images() {
-    var limit = Math.max(1100, innerWidth * 1.6), hashes = [];
-    document.querySelectorAll('img, picture source, [style*="susercontent"], [style*="cf.shopee"]').forEach(function (el) {
-      var r = el.getBoundingClientRect(), top = r.top + scrollY;
-      if (top > limit || top < 0) return;
-      if (el.tagName === 'IMG' && r.width && r.width < 30) return;          // bỏ icon nhỏ
-      var s = [el.getAttribute('src'), el.getAttribute('srcset'), el.getAttribute('style')].join(' ');
-      hashes = hashes.concat(hashOf(s));
-    });
-    return uniq(hashes).map(function (h) { return 'https://down-vn.img.susercontent.com/file/' + h; });
-  }
-
-  /* Video: thẻ <video>, các file đã tải (khi video đã phát), và link mp4 trong trang */
-  function videos() {
-    var v = [];
-    document.querySelectorAll('video, video source').forEach(function (el) { v.push(el.currentSrc || el.src); });
-    (performance.getEntriesByType('resource') || []).forEach(function (e) { v.push(e.name); });
-    var html = document.documentElement.innerHTML.replace(/\\u002F/g, '/').replace(/\\\//g, '/');
-    var m, re = /https?:\/\/[^"'\s<>]+?\.mp4\b[^"'\s<>]*/g;
-    while ((m = re.exec(html))) v.push(m[0]);
-    return uniq(v.filter(function (u) {
-      return u && !/^blob:/.test(u) && (/\.mp4(\b|$)/i.test(u) || /vod\.susercontent\.com|cvf\.shopee\.vn/i.test(u));
-    }).map(function (u) { return u.replace(/&amp;/g, '&'); }));
-  }
-
-  function csv(d) {
-    var rows = Object.keys(d).map(function (k) { return d[k]; });
-    var maxImg = rows.reduce(function (n, r) { return Math.max(n, r.images.length); }, 0);
-    var head = ['itemId', 'shopId', 'Tên sản phẩm', 'Link sản phẩm', 'Video', 'Số ảnh'];
-    for (var i = 1; i <= maxImg; i++) head.push('Ảnh ' + i);
-    var q = function (s) { return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"'; };
-    var lines = [head.map(q).join(',')].concat(rows.map(function (r) {
-      var c = [r.itemId, r.shopId, r.name, r.url, r.videos.join('\n'), r.images.length];
-      for (var i = 0; i < maxImg; i++) c.push(r.images[i] || '');
-      return c.map(q).join(',');
-    }));
-    return '﻿' + lines.join('\r\n');
-  }
-
-  function download(blob, file) {
-    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file;
-    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-  }
-
-  function capture() {
-    var id = ids(), d = load();
-    if (!id) return { error: 'Trang này không phải trang sản phẩm Shopee.' };
-    var old = d[id.itemId] || { images: [], videos: [] };
-    var rec = {
-      itemId: id.itemId, shopId: id.shopId, name: name(),
-      url: 'https://shopee.vn/product/' + id.shopId + '/' + id.itemId,
-      images: uniq(old.images.concat(images())), videos: uniq(old.videos.concat(videos())),
-      savedAt: new Date().toISOString()
-    };
-    d[id.itemId] = rec; save(d);
-    return rec;
-  }
-
-  function render(msg) {
-    var p = document.getElementById(ID);
-    if (!p) {
-      p = document.createElement('div'); p.id = ID;
-      p.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;width:300px;max-width:92vw;background:#0b1220;color:#eef4ff;' +
-        'font:13px/1.45 system-ui,sans-serif;border-radius:14px;padding:14px;box-shadow:0 10px 30px #0008;border:1px solid #293950';
-      document.body.appendChild(p);
-    }
-    var n = Object.keys(load()).length;
-    var b = 'border:0;border-radius:9px;padding:8px 10px;margin:4px 4px 0 0;font:inherit;font-weight:700;cursor:pointer;';
-    p.innerHTML = '<div style="font-weight:800;font-size:14px;margin-bottom:6px">📥 Lưu ảnh/video Shopee</div>' +
-      '<div style="margin-bottom:8px">' + msg + '</div>' +
-      '<div style="color:#9fb0c7;margin-bottom:6px">Danh sách đang có: <b style="color:#70e1b5">' + n + '</b> sản phẩm</div>' +
-      '<button data-a="again" style="' + b + 'background:#70e1b5;color:#08151a">Lưu lại trang này</button>' +
-      '<button data-a="csv" style="' + b + 'background:#9bb7ff;color:#08151a">Xuất file CSV</button>' +
-      '<button data-a="dl" style="' + b + 'background:#18263a;color:#eef4ff">Tải ảnh SP này</button>' +
-      '<button data-a="clear" style="' + b + 'background:#18263a;color:#ff9c9c">Xóa danh sách</button>' +
-      '<button data-a="close" style="' + b + 'background:#18263a;color:#eef4ff">Đóng</button>';
-    p.onclick = function (e) {
-      var a = e.target.getAttribute('data-a'); if (!a) return;
-      if (a === 'close') p.remove();
-      if (a === 'again') run();
-      if (a === 'csv') {
-        if (!n) return alert('Danh sách đang trống.');
-        download(new Blob([csv(load())], { type: 'text/csv;charset=utf-8' }), 'shopee-anh-video-' + new Date().toISOString().slice(0, 10) + '.csv');
-      }
-      if (a === 'clear' && confirm('Xóa toàn bộ ' + n + ' sản phẩm đã lưu?')) { save({}); render('Đã xóa danh sách.'); }
-      if (a === 'dl') dlImages();
-    };
-  }
-
-  function dlImages() {
-    var id = ids(), r = id && load()[id.itemId];
-    if (!r || !r.images.length) return alert('Chưa có ảnh cho sản phẩm này.');
-    var ok = 0, fail = 0;
-    r.images.forEach(function (u, i) {
-      setTimeout(function () {
-        fetch(u).then(function (res) { if (!res.ok) throw 0; return res.blob(); })
-          .then(function (bl) { ok++; download(bl, r.itemId + '_anh' + (i + 1) + '.jpg'); })
-          .catch(function () { fail++; if (fail === 1) alert('Trình duyệt chặn tải tự động. Hãy dùng file CSV (có link ảnh) thay thế.'); });
-      }, i * 400);
-    });
-  }
-
-  function run() {
-    var r = capture();
-    if (r.error) return render('<span style="color:#ff9c9c">' + r.error + '</span>');
-    var tip = r.videos.length ? '' :
-      '<div style="color:#e9c46a;margin-top:6px">Chưa thấy video. Nếu sản phẩm có video: bấm cho video <b>phát 2 giây</b> rồi bấm "Lưu lại trang này".</div>';
-    render('✅ <b>' + r.name.slice(0, 60) + '</b><br>🖼️ ' + r.images.length + ' ảnh · 🎬 ' + r.videos.length + ' video' + tip +
-      '<div style="color:#9fb0c7;margin-top:6px">Thiếu ảnh? Bấm mũi tên ở dải ảnh nhỏ cho hiện hết rồi lưu lại.</div>');
-  }
-
-  run();
+(function(){
+var K='aasSM',L=localStorage,d=JSON.parse(L.getItem(K)||'{}'),u=decodeURIComponent(location.href);
+var m=u.match(/-i\.(\d+)\.(\d+)/)||u.match(/product\/(\d+)\/(\d+)/);
+if(!m){alert('Hãy mở trang sản phẩm Shopee rồi bấm lại');return;}
+var U=function(a){return a.filter(function(x,i){return x&&a.indexOf(x)==i;});},I=[],V=[],H=Math.max(1100,innerWidth*1.6);
+document.querySelectorAll('img,source,[style*=file]').forEach(function(e){
+var r=e.getBoundingClientRect(),t=r.top+scrollY,s=[e.src,e.srcset,e.getAttribute('style')].join(' '),x,R=/(susercontent\.com|cf\.shopee\.vn)\/file\/([^@?"'\s)\/,&]+)/g;
+if(t<0||t>H||(e.tagName=='IMG'&&r.width&&r.width<30))return;
+while(x=R.exec(s))I.push('https://down-vn.img.susercontent.com/file/'+x[2].replace(/\.(webp|jpe?g|png)$/i,'').replace(/_tn$/,''));
+});
+document.querySelectorAll('video,video source').forEach(function(e){V.push(e.currentSrc||e.src);});
+performance.getEntriesByType('resource').forEach(function(e){V.push(e.name);});
+var h=document.documentElement.innerHTML.replace(/\\u002F/g,'/').replace(/\\\//g,'/'),x,R=/https?:\/\/[^"'\s<>]+?\.mp4[^"'\s<>]*/g;
+while(x=R.exec(h))V.push(x[0].replace(/&amp;/g,'&'));
+V=V.filter(function(v){return v&&!/^blob/.test(v)&&/\.mp4|vod\.susercontent|cvf\.shopee/i.test(v);});
+var o=d[m[2]]||{i:[],v:[]};
+o={s:m[1],n:((document.querySelector('meta[property="og:title"]')||{}).content||document.title).replace(/\s*\|\s*Shopee.*$/i,''),i:U(o.i.concat(I)),v:U(o.v.concat(V))};
+d[m[2]]=o;L.setItem(K,JSON.stringify(d));
+var p=document.getElementById(K)||document.body.appendChild(document.createElement('div')),n=Object.keys(d).length,b='<button style="margin:4px;padding:9px;border:0;border-radius:8px;font-weight:bold" data-a=';
+p.id=K;p.style.cssText='position:fixed;top:10px;right:10px;left:10px;max-width:340px;margin-left:auto;z-index:2147483647;background:black;color:white;padding:12px;border-radius:12px;font:15px sans-serif';
+p.innerHTML='<b>Đã lưu: '+o.n.slice(0,50)+'</b><br>Ảnh: '+o.i.length+' | Video: '+o.v.length+(o.v.length?'':'<br><small>Có video? Cho video chạy 2 giây rồi bấm lại nút.</small>')+'<br>Tổng: <b>'+n+'</b> sản phẩm<br>'+b+'c>Xuất file CSV</button>'+b+'x>Xóa hết</button>'+b+'q>Đóng</button>';
+p.onclick=function(e){var a=e.target.getAttribute('data-a');
+if(a=='q')p.remove();
+if(a=='x'&&confirm('Xóa hết danh sách?')){L.removeItem(K);p.remove();}
+if(a=='c'){var mx=0,k=Object.keys(d),q=function(s){return '"'+String(s).replace(/"/g,'""')+'"';},rows=[];
+k.forEach(function(id){mx=Math.max(mx,d[id].i.length);});
+var hd=['itemId','shopId','Tên sản phẩm','Link sản phẩm','Video','Số ảnh'];for(var j=1;j<=mx;j++)hd.push('Ảnh '+j);rows.push(hd.map(q).join(','));
+k.forEach(function(id){var r=d[id],c=[id,r.s,r.n,'https://shopee.vn/product/'+r.s+'/'+id,r.v.join(' '),r.i.length];for(var j=0;j<mx;j++)c.push(r.i[j]||'');rows.push(c.map(q).join(','));});
+var l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['﻿'+rows.join('\r\n')],{type:'text/csv'}));l.download='shopee-anh-video.csv';document.body.appendChild(l);l.click();}
+};
 })();
