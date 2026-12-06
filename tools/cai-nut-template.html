@@ -78,8 +78,8 @@ a.addEventListener('click',e=>{e.preventDefault();m.textContent='';alert2()});
 function alert2(){document.getElementById('msg').textContent='Hãy kéo nút lên thanh dấu trang, đừng bấm ở đây.';t.scrollIntoView({behavior:'smooth',block:'center'})}
 document.getElementById('copy').addEventListener('click',()=>{
  const ok=()=>m.textContent='Đã sao chép ✓';
- if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(BM).then(ok,()=>{t.select();m.textContent='Hãy nhấn Ctrl+C để sao chép.'});
- else{t.select();m.textContent='Hãy nhấn Ctrl+C để sao chép.'}
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(BM).then(ok,()=>{t.select();m.textContent='Chưa chép được: hãy giữ ngón tay vào ô mã → Chọn tất cả → Sao chép.'});
+ else{t.select();m.textContent='Chưa chép được: hãy giữ ngón tay vào ô mã → Chọn tất cả → Sao chép.'}
 });
 }
 </script>
