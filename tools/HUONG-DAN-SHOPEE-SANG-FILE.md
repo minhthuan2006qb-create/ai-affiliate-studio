@@ -36,3 +36,11 @@ Sau đó bạn chỉ việc copy ô "Mô tả cho Muse" (hoặc tải file CSV) 
 | `Invalid Signature` / lỗi xác thực | Kiểm tra lại AppID/Secret, nhập lại ở menu số 1 |
 | `Sản phẩm không có trong chương trình affiliate` | Sản phẩm này không trả hoa hồng, nên chọn sản phẩm khác |
 | `Không đọc được link` | Mở link trên trình duyệt, copy link đầy đủ trên thanh địa chỉ rồi dán lại |
+
+## Lấy TẤT CẢ ảnh và video sản phẩm
+API chỉ trả về 1 ảnh chính. Muốn lấy toàn bộ ảnh và video, dùng nút **📥 Lưu Shopee**:
+1. Mở `cai-nut-luu-shopee.html` bằng Chrome, kéo nút lên thanh dấu trang.
+2. Mở trang sản phẩm Shopee → bấm nút → bấm **Xuất file CSV** khi đã lưu đủ sản phẩm.
+3. Trong Google Sheet: Tệp → Nhập → chèn trang mới, đặt tên `AnhVideo` → menu **4. Ghép ảnh/video**.
+
+Sửa mã nút trong `shopee-anh-video.js`, sau đó chạy `node tools/build-nut.js` để tạo lại trang cài đặt.

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cài nút Lưu Shopee</title>
+<style>
+/* VOICE: hướng dẫn thân thiện, gọn, từng bước
+   IDEA: tờ hướng dẫn kèm hộp sản phẩm Shopee
+   PICTURE: nút cài đặt lớn trên nền cam, như một nhãn dán
+   COLOUR and TYPE: cam Shopee #ee4d2d, trắng, mực đậm; Be Vietnam Pro
+   LAYOUT: một cột, nút lớn trên cùng, các bước đánh số bên dưới */
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap');
+:root{color-scheme:light dark;--bg:light-dark(#fff,#140c0a);--ink:light-dark(#1d1512,#f6ece8);--muted:light-dark(#6d5f5a,#c2b1aa);--or:#ee4d2d;--soft:light-dark(#fff1ec,#2a1712);--line:light-dark(#f1d6cd,#47271e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Be Vietnam Pro',system-ui,sans-serif;overflow-x:clip}
+.hero{background:var(--or);color:#fff;padding:clamp(28px,5vw,56px) max(5vw,16px)}
+.wrap{max-width:760px;margin:auto}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.08;margin:0 0 10px;text-wrap:balance;font-weight:800}
+.hero p{margin:0 0 22px;max-width:60ch;opacity:.95}
+.bm{display:inline-flex;align-items:center;gap:10px;background:#fff;color:var(--or);font-weight:800;font-size:20px;padding:16px 24px;border-radius:14px;text-decoration:none;box-shadow:0 8px 0 #b8341b,0 14px 30px #0004;cursor:grab}
+.bm:active{transform:translateY(4px);box-shadow:0 4px 0 #b8341b}
+.hint{font-size:14px;margin-top:14px;opacity:.9}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}
+h2{font-size:24px;line-height:1.2;margin:0 0 14px}
+ol{padding-left:22px;margin:0}li{margin:0 0 10px}
+.card{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 18px}
+textarea{width:100%;height:90px;font:13px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 16px;min-height:44px;background:var(--or);color:#fff;cursor:pointer;margin-top:8px}
+button:focus-visible,.bm:focus-visible{outline:3px solid #ffd2c5;outline-offset:3px}
+.muted{color:var(--muted);font-size:14px}
+b.k{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-weight:600}
+</style>
+</head>
+<body>
+<section class="hero"><div class="wrap">
+<h1>Lưu ảnh và video sản phẩm Shopee chỉ với một cú bấm</h1>
+<p>Kéo nút trắng bên dưới lên thanh dấu trang của Chrome. Sau đó, mở trang sản phẩm Shopee nào cũng chỉ cần bấm nút này một lần.</p>
+<a class="bm" id="bm" href="#">📥 Lưu Shopee</a>
+<div class="hint">Không thấy thanh dấu trang? Nhấn <b>Ctrl + Shift + B</b> (máy Mac: <b>⌘ + Shift + B</b>).</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Cách dùng hằng ngày</h2>
+<div class="card"><ol>
+<li>Mở trang sản phẩm trên <b>shopee.vn</b> rồi bấm <b class="k">📥 Lưu Shopee</b> trên thanh dấu trang.</li>
+<li>Bảng nhỏ góc phải báo số ảnh và video vừa lưu. <b>Sản phẩm có video:</b> bấm cho video phát khoảng 2 giây rồi bấm <b class="k">Lưu lại trang này</b>.</li>
+<li>Thiếu ảnh? Bấm mũi tên ở dải ảnh nhỏ cho hiện hết ảnh rồi lưu lại. Ảnh mới được cộng thêm, không mất ảnh cũ.</li>
+<li>Lưu xong nhiều sản phẩm thì bấm <b class="k">Xuất file CSV</b>. File gồm tên, link, video và Ảnh 1, Ảnh 2… dạng link ảnh gốc, chất lượng cao.</li>
+</ol></div>
+
+<h2>Ghép vào Google Sheet (có link affiliate)</h2>
+<div class="card"><ol>
+<li>Mở Google Sheet đã cài script → <b>Tệp → Nhập → Tải lên</b> file CSV → chọn <b>Chèn trang tính mới</b>.</li>
+<li>Đổi tên trang mới thành <b class="k">AnhVideo</b>.</li>
+<li>Menu <b>🛒 Shopee Affiliate → 4. Ghép ảnh/video</b>. Trang SanPham có thêm cột <b>Video</b> và <b>Tất cả ảnh</b>, nằm cạnh link affiliate.</li>
+</ol></div>
+
+<h2>Dùng trên điện thoại hoặc kéo không được</h2>
+<div class="card">
+<ol>
+<li>Bấm <b>Sao chép mã</b> bên dưới.</li>
+<li>Trong Chrome, thêm dấu trang cho một trang bất kỳ → sửa dấu trang đó: đặt tên <b class="k">luushopee</b>, xóa ô URL rồi dán mã vào.</li>
+<li>Trên điện thoại: mở trang sản phẩm Shopee bằng <b>Chrome</b> (không mở trong app Shopee), gõ <b>luushopee</b> lên thanh địa chỉ rồi chọn dấu trang hiện ra.</li>
+</ol>
+<textarea id="code" readonly aria-label="Mã nút"></textarea>
+<button id="copy">Sao chép mã</button> <span id="msg" class="muted" role="status"></span>
+</div>
+<p class="muted">Nút chỉ đọc trang bạn đang xem và lưu danh sách ngay trong trình duyệt của bạn, không gửi dữ liệu đi đâu. Ảnh và video thuộc về người bán: nên cho Muse cắt ghép, thêm giọng đọc thay vì đăng lại nguyên bản, để tránh bị Facebook báo vi phạm bản quyền.</p>
+</div></section>
+<script>
+{
+const BM=__BOOKMARKLET__;
+const a=document.getElementById('bm'),t=document.getElementById('code'),m=document.getElementById('msg');
+a.setAttribute('href',BM);t.value=BM;
+a.addEventListener('click',e=>{e.preventDefault();m.textContent='';alert2()});
+function alert2(){document.getElementById('msg').textContent='Hãy kéo nút lên thanh dấu trang, đừng bấm ở đây.';t.scrollIntoView({behavior:'smooth',block:'center'})}
+document.getElementById('copy').addEventListener('click',()=>{
+ const ok=()=>m.textContent='Đã sao chép ✓';
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(BM).then(ok,()=>{t.select();m.textContent='Hãy nhấn Ctrl+C để sao chép.'});
+ else{t.select();m.textContent='Hãy nhấn Ctrl+C để sao chép.'}
+});
+}
+</script>
+</body>
+</html>

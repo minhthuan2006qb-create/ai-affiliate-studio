@@ -20,6 +20,7 @@ function onOpen() {
     .addItem('1. Cài đặt AppID / Secret', 'caiDat')
     .addItem('2. Lấy thông tin từ link (trang SanPham)', 'layTuLink')
     .addItem('3. Tìm sản phẩm theo từ khóa (trang TimKiem)', 'timTheoTuKhoa')
+    .addItem('4. Ghép ảnh/video từ file CSV (trang AnhVideo)', 'ghepAnhVideo')
     .addSeparator()
     .addItem('Tạo lại các trang mẫu', 'taoTrangMau')
     .addToUi();
@@ -173,4 +174,33 @@ function timTheoTuKhoa() {
   if (sh.getLastRow() > 2) sh.getRange(3, 1, sh.getLastRow() - 2, HEADERS.length).clearContent();
   if (out.length) sh.getRange(3, 1, out.length, HEADERS.length).setValues(out);
   SpreadsheetApp.getActive().toast('Đã lấy ' + out.length + ' sản phẩm cho "' + kw + '".');
+}
+
+/* ---------- Menu 4: ghép ảnh/video từ nút "Lưu Shopee" ----------
+ * Tệp → Nhập → tải file CSV lên → "Chèn trang tính mới", đổi tên trang thành AnhVideo.
+ * Script thêm cột "Video" và "Tất cả ảnh" vào trang SanPham, khớp theo mã sản phẩm. */
+function ghepAnhVideo() {
+  var ss = SpreadsheetApp.getActive();
+  var src = ss.getSheetByName('AnhVideo'), sh = ss.getSheetByName(SHEET_LINK);
+  if (!src) { SpreadsheetApp.getUi().alert('Chưa có trang "AnhVideo". Tệp → Nhập → tải file CSV lên → Chèn trang tính mới, rồi đổi tên trang thành AnhVideo.'); return; }
+  var data = src.getDataRange().getValues(), head = data[0], map = {};
+  var cVideo = head.indexOf('Video'), cFirst = head.indexOf('Ảnh 1');
+  for (var r = 1; r < data.length; r++) {
+    map[String(data[r][0])] = {
+      video: data[r][cVideo] || '',
+      imgs: data[r].slice(cFirst).filter(String).join('\n')
+    };
+  }
+  var colV = HEADERS.length + 1, colI = HEADERS.length + 2;
+  sh.getRange(1, colV, 1, 2).setValues([['Video', 'Tất cả ảnh']]).setFontWeight('bold');
+  var last = sh.getLastRow(), hit = 0;
+  if (last < 2) return;
+  var links = sh.getRange(2, 1, last - 1, 1).getValues();
+  var out = links.map(function (row) {
+    var id = row[0] ? tachId(row[0]) : null, m = id && map[id.itemId];
+    if (m) hit++;
+    return m ? [m.video, m.imgs] : ['', ''];
+  });
+  sh.getRange(2, colV, out.length, 2).setValues(out);
+  ss.toast('Đã ghép ảnh/video cho ' + hit + ' sản phẩm.');
 }
