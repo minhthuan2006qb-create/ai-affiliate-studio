@@ -1,7 +1,9 @@
 (function(){
 var K='aasSM',L=localStorage,d=JSON.parse(L.getItem(K)||'{}'),u=decodeURIComponent(location.href);
-var m=u.match(/-i\.(\d+)\.(\d+)/)||u.match(/product\/(\d+)\/(\d+)/);
-if(!m){alert('Hãy mở trang sản phẩm Shopee rồi bấm lại');return;}
+var g=function(q,a){var e=document.querySelector(q);return e?e.getAttribute(a)||'':'';};
+u+=' '+g('meta[property="og:url"]','content')+' '+g('link[rel=canonical]','href');
+var m=u.match(/i\.(\d+)\.(\d+)/)||u.match(/\/(\d{3,})\/(\d{5,})/);
+if(!m){alert(/login/.test(u)?'Shopee đang bắt đăng nhập. Hãy đăng nhập rồi mở lại sản phẩm.':'Chưa nhận ra trang sản phẩm. Hãy chụp màn hình gửi Claude. Địa chỉ: '+location.href.slice(0,200));return;}
 var U=function(a){return a.filter(function(x,i){return x&&a.indexOf(x)==i;});},I=[],V=[],H=Math.max(1100,innerWidth*1.6);
 document.querySelectorAll('img,source,[style*=file]').forEach(function(e){
 var r=e.getBoundingClientRect(),t=r.top+scrollY,s=[e.src,e.srcset,e.getAttribute('style')].join(' '),x,R=/(susercontent\.com|cf\.shopee\.vn)\/file\/([^@?"'\s)\/,&]+)/g;
