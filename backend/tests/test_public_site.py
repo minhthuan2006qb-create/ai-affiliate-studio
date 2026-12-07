@@ -92,11 +92,11 @@ def test_read_original_links_directly_and_products_are_separate(tmp_path, monkey
             "label": "Ống nhòm xem pháo hoa", "target_url": "https://s.shopee.vn/abc",
             "page_id": "p1", "draft_id": "d1", "code": "ong-nhom"})
         page = client.get("/site/a/d1").text
-        read_original = page.index('href="https://news.example/story"')
+        source_link = page.index('href="https://news.example/story"')
         product_block = page.index("Gợi ý cho bạn")
-        # The original article button comes first and links straight to the source.
-        assert read_original < product_block
-        assert "Đọc bài gốc" in page
+        # The source is linked directly above the product; the big button sits at the end.
+        assert source_link < product_block < page.index("Đọc bài gốc")
+        assert "/go/" not in page[page.index('class="meta"'):product_block]
         button = page[page.index('class="btn"'):page.index("Đọc bài gốc")]
         assert "/go/" not in button
         assert 'href="/go/ong-nhom"' in page and 'rel="sponsored nofollow noopener"' in page

@@ -65,8 +65,12 @@ def test_vouchers_events_and_product_card_render_and_expire(tmp_path, monkeypatc
 
         page = client.get("/site/a/d0aaaaaaaaaaaa", headers=BROWSER).text
         assert "Mã giảm giá Shopee hôm nay" in page and "VIDU50K" in page
-        # Order: voucher strip, then article + original link, then product card.
-        assert page.index("VIDU50K") < page.index("Đọc bài gốc") < page.index("Gợi ý cho bạn")
+        # Order: voucher strip, summary, product card, original-article button.
+        assert page.index("VIDU50K") < page.index("Gợi ý cho bạn") < page.index("Đọc bài gốc")
+        # The running event shows in the closable banner that slides up after 5 seconds.
+        popup = page[page.index('class="pop"'):]
+        assert "Flash sale 12.12" in popup and 'for="popx"' in popup and "<script" not in page
+        assert "animation:popin .45s ease 5s" in page
         assert "-30%" in page and "189.000đ" in page and "269.000đ" in page and "Tiết kiệm 80K" in page
         assert 'src="https://down-vn.img.susercontent.com/file/abc"' in page
         assert "Bán chạy" not in page  # no invented badges

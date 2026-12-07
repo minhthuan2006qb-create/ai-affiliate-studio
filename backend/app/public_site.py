@@ -125,6 +125,21 @@ article h1{font:800 27px/1.22 var(--sans);letter-spacing:-.025em;margin:10px 0 6
 .empty{margin:16px;text-align:center;padding:40px 16px;border-radius:20px;border:1px dashed var(--line);color:var(--muted)}.empty b{display:block;color:var(--text);font-size:17px;margin-bottom:6px}
 .back{display:inline-block;margin:22px 16px 0;font:700 14px var(--sans);color:var(--accent)}
 .page{padding:6px 16px}.page h1{font:800 25px/1.25 var(--sans);margin:10px 0 12px}.page h2{font:700 17px var(--sans);margin:22px 0 6px}.page a{color:var(--accent)}
+.meta .src{color:var(--accent);font-weight:700}
+.pop-t{display:none}
+.pop{position:fixed;left:12px;right:12px;bottom:12px;max-width:560px;margin:0 auto;z-index:50;padding:3px;border-radius:20px;
+background:var(--shop);box-shadow:0 18px 40px rgba(0,0,0,.55);visibility:hidden;opacity:0;transform:translateY(130%);
+animation:popin .45s ease 5s forwards}
+@keyframes popin{to{visibility:visible;opacity:1;transform:none}}
+.pop-t:checked+.pop{display:none}
+.pop .in{display:flex;align-items:center;gap:12px;padding:12px 44px 12px 12px;border-radius:17px;background:#1a1116}
+.pop .pi{flex:none;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;font-size:24px;background:var(--shop)}
+.pop b{display:block;font:800 15px/1.3 var(--sans)}.pop small{color:#fbcfe8;font-size:12px}
+.pop .go{flex:none;margin-left:auto;padding:8px 12px;border-radius:12px;background:var(--shop);font:800 13px var(--sans);color:#fff}
+.pop .x{position:absolute;top:8px;right:10px;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;
+background:rgba(255,255,255,.12);color:#fff;font:700 15px var(--sans);cursor:pointer}
+.pop .ad{position:absolute;top:-10px;left:16px;background:#ee4d2d}
+@media (prefers-reduced-motion:reduce){.pop{transform:none;animation-duration:.01s}}
 footer{margin-top:36px;border-top:1px solid var(--line);padding:22px 16px 40px;color:var(--muted);font:12.5px/1.6 var(--sans)}
 footer nav{margin-top:10px;display:flex;gap:14px;flex-wrap:wrap}footer nav a{font-weight:700;color:var(--accent)}
 """
@@ -492,6 +507,35 @@ def _mini_card(p) -> str:
             f'<a class="buy" href="{href}" rel="sponsored nofollow noopener" target="_blank">Mua trên Shopee ↗</a></div>')
 
 
+def _shopee_popup() -> str:
+    """Small Shopee banner that slides up after 5 seconds (CSS only, closable, never redirects).
+
+    Shows a running Shopee event, else a voucher with a link, else nothing.
+    """
+    from .promotions import active_events, active_vouchers
+    pick = None
+    for e in active_events():
+        if e["running"] and e["link_code"]:
+            pick = ("🛍️", e["title"], e["subtitle"] or "Đang diễn ra trên Shopee", e["link_code"])
+            break
+    if pick is None:
+        for v in active_vouchers():
+            if v["link_code"]:
+                expiry = datetime.strptime(v["expires_on"], "%Y-%m-%d").strftime("%d/%m")
+                code = f"Mã {v['code']} · " if v["code"] else ""
+                pick = ("🎟️", f"{v['badge']} {v['title']}", f"{code}HSD {expiry}", v["link_code"])
+                break
+    if pick is None:
+        return ""
+    icon, title, sub, code = pick
+    return ('<input type="checkbox" id="popx" class="pop-t">'
+            '<aside class="pop" aria-label="Ưu đãi Shopee"><span class="ad">Liên kết tiếp thị</span>'
+            f'<a class="in" href="/go/{_esc(code)}" rel="sponsored nofollow noopener" target="_blank">'
+            f'<span class="pi">{icon}</span><span><b>{_esc(title)}</b><small>{_esc(sub)}</small></span>'
+            '<span class="go">Xem</span></a>'
+            '<label class="x" for="popx" aria-label="Đóng quảng cáo">✕</label></aside>')
+
+
 @router.get("/", response_class=HTMLResponse)
 def site_home():
     rows = _list_query()
@@ -603,15 +647,26 @@ def site_article(key: str, request: Request):
     _record_view(draft["id"], request.headers.get("user-agent", ""))
 
     text = public_body(draft["body"])
-    # Order chosen by the site owner: vouchers strip, the article, one product, hot list.
-    # The article title and summary stay in the first screen; affiliate blocks are labelled.
+    # Order chosen by the site owner: summary, one related product, rest of the summary,
+    # the original-article button, related articles, hot list; a closable Shopee banner
+    # slides up after 5 seconds. The source is also linked directly in the header line,
+    # so the original article is always one tap away without passing any ad.
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()] or [""]
+    head, tail = blocks[:1], blocks[1:]
+    src_link = (f'<a class="src" href="{_esc(sources[0][0])}" rel="noopener" target="_blank">'
+                f'· Nguồn: {_esc(sources[0][1])} ↗</a>' if sources else "")
     parts = [_voucher_bar(), '<article class="pad">',
              f'<div class="cat">{_chip(draft["pid"], draft["page_name"])}</div>',
              f"<h1>{_esc(draft['title'])}</h1>",
              f'<div class="meta"><span>{_esc(_when(draft["updated_at"]))}</span>'
-             f'<span>· {_read_minutes(text)} phút đọc</span>'
-             + (f'<span>· {_esc(sources[0][1])}</span>' if sources else "") + "</div>",
-             f'<div class="sum"><div class="lb">TÓM TẮT NHANH</div>{_paragraphs(text)}</div>']
+             f'<span>· {_read_minutes(text)} phút đọc</span>{src_link}</div>',
+             f'<div class="sum"><div class="lb">TÓM TẮT NHANH</div>{_paragraphs(head[0])}</div></article>']
+    if product:
+        parts.append(_product_card(product))
+    if tail:
+        rest = "\n\n".join(tail)
+        parts.append(f'<article class="pad"><div class="sum">{_paragraphs(rest)}</div></article>')
+    parts.append('<div class="pad">')
     if sources:
         first_url, first_name = sources[0]
         parts.append(
@@ -624,11 +679,17 @@ def site_article(key: str, request: Request):
                 for u, n in sources[1:]) + "</ul>")
     else:
         parts.append('<p class="hint">Bài này chưa có liên kết bài gốc.</p>')
-    parts.append("</article>")
-    if product:
-        parts.append(_product_card(product))
-    parts.append(_hot_list(_hot_rows({draft["id"]})))
+    parts.append("</div>")
+    hot = _hot_rows({draft["id"]})
+    shown = {draft["id"]} | {r["id"] for r in hot}
+    related = [r for r in _list_query("AND d.page_id=? AND d.id!=?", (draft["pid"], draft["id"]), limit=12)
+               if r["id"] not in shown][:4]
+    if related:
+        parts.append(f'<h2 class="sec">📰 Tin liên quan · {_esc(draft["page_name"])}</h2>'
+                     + _cards(related, show_chip=False))
+    parts.append(_hot_list(hot))
     parts.append(f'<a class="back" href="/site/p/{_esc(draft["pid"])}">← Thêm tin {_esc(draft["page_name"])}</a>')
+    parts.append(_shopee_popup())
     base = public_base_url()
     og_image = f"{base}/site/og/{canonical.rsplit('/', 1)[-1]}.png" if base else ""
     return _page(draft["title"], "".join(parts), _summary(text), "article", current_page=draft["pid"],
