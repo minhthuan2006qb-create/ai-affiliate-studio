@@ -510,8 +510,9 @@ def site_home():
         rest = [r for r in rows if r["id"] not in shown][:12]
         if rest:
             parts.append('<h2 class="sec">🕒 Tin mới khác</h2>' + _cards(rest))
+    base = public_base_url()
     return _page(SITE_NAME, "".join(parts), "Tin tóm tắt từ nguồn chọn lọc, kèm liên kết bài gốc.",
-                 og_url=_canonical("/site/"))
+                 og_url=_canonical("/site/"), og_image=f"{base}/site/banner.png" if base else "")
 
 
 @router.get("/p/{page_id}", response_class=HTMLResponse)
@@ -632,6 +633,18 @@ def site_article(key: str, request: Request):
     og_image = f"{base}/site/og/{canonical.rsplit('/', 1)[-1]}.png" if base else ""
     return _page(draft["title"], "".join(parts), _summary(text), "article", current_page=draft["pid"],
                  og_image=og_image, og_url=f"{base}{canonical}" if base else "")
+
+
+@router.get("/banner.png", include_in_schema=False)
+def site_banner():
+    """Link-preview picture of the home page (used by the website intro posts)."""
+    from fastapi.responses import Response
+    from .og_image import render_og_png
+    domain = public_base_url().removeprefix("https://") or "tomtattin"
+    png = render_og_png("Bận rộn vẫn nắm tin chính: tin báo chính thống, tóm tắt đọc trong 1 phút",
+                        "Tin tóm tắt · Mã giảm giá Shopee", SITE_NAME, domain)
+    return Response(png, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/og/{key}.png", include_in_schema=False)

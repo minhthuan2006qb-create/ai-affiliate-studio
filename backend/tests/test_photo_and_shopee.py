@@ -228,7 +228,8 @@ def test_deal_post_links_to_deals_page_max_two_a_month(tmp_path, monkeypatch):
     assert result["scheduled"] == 1
     body = calls[0].content.decode()
     assert calls[0].url.path.endswith("/111/feed")
-    assert "link=https%3A%2F%2Ftomtattin.id.vn%2Fsite%2Fuu-dai" in body and "published=false" in body
+    assert "link=https%3A%2F%2Ftomtattin.id.vn%2Fsite%2F&" in body and "published=false" in body
+    assert "tomtattin.id.vn" in deals.build_deal_message(hub.connect(), "p1", soon)
     # Same slot is never sent twice; a third slot in the month is refused by the cap.
     deals.sync_deal_posts(_client(calls))
     assert len(calls) == 1
@@ -241,6 +242,27 @@ def test_deal_post_links_to_deals_page_max_two_a_month(tmp_path, monkeypatch):
     with hub.connect() as conn:
         conn.execute("UPDATE fb_pages SET auto_publish=0")
     assert deals.sync_deal_posts(_client(calls))["cancelled"] == 2
+
+
+def test_intro_posts_rotate_and_use_real_data(tmp_path, monkeypatch):
+    _seed(tmp_path, monkeypatch)
+    monkeypatch.setenv("SITE_DOMAIN", "tomtattin.id.vn")
+    from app import facebook_deal_poster as deals
+    when = datetime.now(timezone.utc)
+    with hub.connect() as conn:
+        texts = [deals.build_deal_message(conn, "p1", when, variant=i) for i in range(3)]
+    assert len(set(texts)) == 3 and all("tomtattin.id.vn" in t for t in texts)
+    assert "http" not in texts[0]  # Facebook shows the link card; no raw URL in the text
+    assert "hiện có" not in texts[0]  # no voucher count claimed when there are none
+
+
+def test_home_banner_image(tmp_path, monkeypatch):
+    from tests.test_auto_approval import load_hub_app
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("SITE_DOMAIN", "tomtattin.id.vn")
+    with TestClient(load_hub_app(tmp_path, monkeypatch).app) as client:
+        assert client.get("/site/banner.png").headers["content-type"] == "image/png"
+        assert "https://tomtattin.id.vn/site/banner.png" in client.get("/site/").text
 
 
 def test_robots_and_sitemap(tmp_path, monkeypatch):

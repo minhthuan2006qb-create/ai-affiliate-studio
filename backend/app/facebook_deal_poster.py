@@ -1,12 +1,14 @@
-"""Deal posts with a link to the deals page, at most LINK_POSTS_PER_MONTH per Page.
+"""Website intro posts: the few link posts a Page may make each month.
 
-Facebook limits how many link posts a Page may make each month, so the few allowed
-links go to the post most likely to earn: a round-up of current vouchers, Shopee
-events and this Page's matched products, linking to /site/uu-dai.
-- planned on DEAL_DAYS of each month at DEAL_TIME (Vietnam time), scheduled ahead on
-  Facebook like photo posts (visible in Business Suite > Planner);
-- only real data is listed (vouchers/events entered or imported, products from Shopee);
-  with too little to show, the slot is skipped instead of posting an empty promo;
+Facebook limits how many link posts a Page may make each month (LINK_POSTS_PER_MONTH),
+so they are spent on introducing the website itself: busy people can read short
+summaries of news from mainstream papers, each with its source and a link to the
+original article, plus a corner with Shopee vouchers.
+- planned on DEAL_DAYS of each month at DEAL_TIME (Vietnam time, morning commute),
+  scheduled ahead on Facebook (visible in Business Suite > Planner);
+- the text rotates between a few hand-written versions so the Page never repeats itself;
+- facts in it come from the data: newspaper names from recently published articles,
+  the number of vouchers only when there are some;
 - same gates as other posts; withdrawn on Facebook if the Page's auto-publish is turned off.
 """
 from __future__ import annotations
@@ -22,7 +24,7 @@ from .facebook_hub import connect, log, now
 
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 DEAL_DAYS = (5, 20)
-DEAL_TIME = time(19, 30)
+DEAL_TIME = time(7, 30)
 LINK_POSTS_PER_MONTH = int(os.getenv("FB_LINK_POSTS_PER_MONTH", "2"))
 
 
@@ -44,38 +46,51 @@ def ensure_deal_schema() -> None:
           UNIQUE(page_id, slot_key))""")
 
 
-def _money(value) -> str:
-    return f"{int(value):,}".replace(",", ".") + "đ"
+INTRO_TEMPLATES = (
+    ("📰 Đi làm, đi học bận rộn nhưng vẫn muốn nắm tin tức mỗi ngày?\n"
+     "Đừng lo, đã có {domain}!\n\n"
+     "✅ Chỉ lấy tin từ báo chính thống: {papers}\n"
+     "✅ Tóm tắt phần trọng tâm, đọc khoảng 1 phút là nắm được\n"
+     "✅ Bài nào cũng ghi nguồn, có link bài gốc để bạn đọc kỹ hơn\n"
+     "🎟️ {deals}\n\n"
+     "👉 Lưu lại {domain} để đọc tin nhanh mỗi ngày nhé!"),
+    ("⏱️ Không có thời gian đọc hết những bài báo dài?\n\n"
+     "{domain} đọc giúp bạn: lấy tin từ {papers}, rồi tóm lại những ý chính "
+     "để bạn lướt nhanh trên đường đi làm, đi học hay lúc nghỉ trưa.\n\n"
+     "📌 Luôn ghi rõ nguồn và có link về bài gốc\n"
+     "🎟️ {deals}\n\n"
+     "👉 Ghé {domain} ngay hôm nay!"),
+    ("☕ Sáng vội đi làm, trưa nghỉ ngắn, tối thì mệt… đọc tin lúc nào?\n\n"
+     "Thử {domain} nhé: tin tức từ {papers} được tóm tắt gọn, "
+     "đọc nhanh mà vẫn nắm được trọng tâm.\n\n"
+     "🔗 Mỗi bài đều có nguồn và link bài gốc\n"
+     "🎟️ {deals}\n\n"
+     "👉 Mở {domain} bất cứ khi nào bạn rảnh vài phút!"),
+)
+INTRO_HASHTAGS = "#tomtattin #tintuc #tinnhanh"
 
 
-def build_deal_message(conn, page_id: str, when: datetime) -> str | None:
-    from .promotions import active_events, active_vouchers
-    vouchers = active_vouchers(3)
-    events = active_events(2)
-    products = conn.execute("""SELECT label, price_vnd FROM fb_affiliate_links
-      WHERE enabled=1 AND page_id=? AND source='shopee_api' AND image_url!=''
-      ORDER BY created_at DESC LIMIT 3""", (page_id,)).fetchall()
-    if len(vouchers) + len(events) + len(products) < 2:
-        return None
-    lines = [f"🔥 SĂN DEAL SHOPEE {'ĐẦU' if when.day < 15 else 'CUỐI'} THÁNG {when.month}"]
-    if events:
-        lines.append("")
-        lines += [f"📣 {e['title']}" for e in events]
-    if vouchers:
-        lines.append("\n🎟️ Mã giảm giá đang dùng được:")
-        for v in vouchers:
-            expiry = datetime.strptime(v["expires_on"], "%Y-%m-%d").strftime("%d/%m")
-            code = f" – mã {v['code']}" if v["code"] else ""
-            lines.append(f"• {v['badge']} {v['title']}{code} (HSD {expiry})")
-    if products:
-        lines.append("\n🛍️ Gợi ý đáng mua:")
-        for p in products:
-            price = f" – khoảng {_money(p['price_vnd'])}" if p["price_vnd"] else ""
-            lines.append(f"• {p['label'][:70]}{price}")
-    lines.append("\n👉 Xem đủ mã và link mua ở trang ưu đãi bên dưới."
-                 "\nLiên kết tiếp thị: trang có thể nhận hoa hồng, giá bạn trả không đổi. "
-                 "Giá và mã có thể thay đổi theo Shopee.")
-    return "\n".join(lines)
+def _papers(conn) -> str:
+    """Newspaper names of recently published summaries (real sources only)."""
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    rows = conn.execute("""SELECT TRIM(source_name) AS name, COUNT(*) AS n FROM fb_drafts
+      WHERE review_status='approved' AND TRIM(COALESCE(source_name,''))!='' AND updated_at>=?
+      GROUP BY TRIM(source_name) ORDER BY n DESC LIMIT 4""", (since,)).fetchall()
+    names = [r["name"] for r in rows]
+    return ", ".join(names) + "…" if names else "các báo chính thống"
+
+
+def build_deal_message(conn, page_id: str, when: datetime, variant: int = 0) -> str:
+    """Intro post for the website (kept under its old name: same slots and cap)."""
+    from .promotions import active_vouchers
+    from .public_site import public_base_url
+    domain = public_base_url().removeprefix("https://").removeprefix("http://") or "tomtattin.id.vn"
+    count = len(active_vouchers(50))
+    deals = (f"Thêm góc săn mã giảm giá Shopee: hiện có {count} mã đang dùng được" if count
+             else "Thêm góc săn mã giảm giá và sự kiện sale Shopee, cập nhật khi có chương trình mới")
+    text = INTRO_TEMPLATES[variant % len(INTRO_TEMPLATES)].format(
+        domain=domain, papers=_papers(conn), deals=deals)
+    return f"{text}\n\n{INTRO_HASHTAGS}"
 
 
 def _next_slots(stamp: datetime, ahead_hours: int) -> list[datetime]:
@@ -141,7 +156,10 @@ def sync_deal_posts(client: httpx.Client | None = None, ahead_hours: int = 48) -
                     used = conn.execute("""SELECT COUNT(*) FROM fb_deal_posts WHERE page_id=?
                       AND slot_key LIKE ? AND state IN ('fb_scheduled','published','unknown')""",
                       (page["id"], month_prefix + "%")).fetchone()[0]
-                    message = build_deal_message(conn, page["id"], slot) if used < LINK_POSTS_PER_MONTH else None
+                    sent = conn.execute("""SELECT COUNT(*) FROM fb_deal_posts WHERE page_id=?
+                      AND state IN ('fb_scheduled','published','unknown')""", (page["id"],)).fetchone()[0]
+                    message = (build_deal_message(conn, page["id"], slot, variant=sent)
+                               if used < LINK_POSTS_PER_MONTH else None)
                     row_id = str(uuid.uuid4())
                     state = "skipped" if message is None else "publishing"
                     conn.execute("""INSERT INTO fb_deal_posts(id,page_id,slot_key,planned_at,state,created_at)
@@ -154,7 +172,7 @@ def sync_deal_posts(client: httpx.Client | None = None, ahead_hours: int = 48) -
                 try:
                     body = _graph(client, "POST", f"{page['meta_page_id']}/feed",
                                   decrypt_token(page["token_ciphertext"]),
-                                  data={"message": message, "link": f"{base}/site/uu-dai",
+                                  data={"message": message, "link": f"{base}/site/",
                                         "published": "false",
                                         "scheduled_publish_time": str(int(slot.timestamp()))})
                     post_id = body.get("id") if isinstance(body, dict) else None
