@@ -117,6 +117,11 @@ def _shopee_cycle() -> str:
     return json.dumps({"products": products, "campaigns": campaigns}, ensure_ascii=False)[:400]
 
 
+def _long_summary_cycle() -> str:
+    from .long_summary import generate_long_summaries
+    return json.dumps(generate_long_summaries(), ensure_ascii=False)[:300]
+
+
 def build_tasks(source_minutes: int) -> list[tuple[str, int, Callable[[], str]]]:
     return [
         ("sources", source_minutes * 60, _sources_cycle),
@@ -125,6 +130,7 @@ def build_tasks(source_minutes: int) -> list[tuple[str, int, Callable[[], str]]]
         ("publish", 30, _publish_cycle),
         ("photo_posts", 600, _photo_cycle),
         ("shopee", 1800, _shopee_cycle),
+        ("long_summary", 600, _long_summary_cycle),
         ("token_health", 12 * 3600, _token_cycle),
     ]
 

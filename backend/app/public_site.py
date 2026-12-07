@@ -644,15 +644,21 @@ def site_article(key: str, request: Request):
             return RedirectResponse(canonical, status_code=301)
         sources = _original_sources(conn, draft)
         product = _product_for(conn, draft["id"], draft["pid"])
+        from .long_summary import get_long_summary
+        long_text = get_long_summary(conn, draft["id"])
     _record_view(draft["id"], request.headers.get("user-agent", ""))
 
-    text = public_body(draft["body"])
+    text = long_text or public_body(draft["body"])
     # Order chosen by the site owner: summary, one related product, rest of the summary,
     # the original-article button, related articles, hot list; a closable Shopee banner
     # slides up after 5 seconds. The source is also linked directly in the header line,
     # so the original article is always one tap away without passing any ad.
     blocks = [b.strip() for b in re.split(r"\n\s*\n", text) if b.strip()] or [""]
-    head, tail = blocks[:1], blocks[1:]
+    cut = max(1, len(blocks) // 2)  # the product sits in the middle of the article
+    head, tail = ["\n\n".join(blocks[:cut])], blocks[cut:]
+    label = "TÓM TẮT" if long_text else "TÓM TẮT NHANH"
+    ai_note = ('<p class="hint">Bản tóm tắt do AI viết lại từ bài gốc và được kiểm tra tự động, '
+               'vẫn có thể có sai sót. Hãy đọc bài gốc để có thông tin đầy đủ.</p>' if long_text else "")
     src_link = (f'<a class="src" href="{_esc(sources[0][0])}" rel="noopener" target="_blank">'
                 f'· Nguồn: {_esc(sources[0][1])} ↗</a>' if sources else "")
     parts = [_voucher_bar(), '<article class="pad">',
@@ -660,12 +666,14 @@ def site_article(key: str, request: Request):
              f"<h1>{_esc(draft['title'])}</h1>",
              f'<div class="meta"><span>{_esc(_when(draft["updated_at"]))}</span>'
              f'<span>· {_read_minutes(text)} phút đọc</span>{src_link}</div>',
-             f'<div class="sum"><div class="lb">TÓM TẮT NHANH</div>{_paragraphs(head[0])}</div></article>']
+             f'<div class="sum"><div class="lb">{label}</div>{_paragraphs(head[0])}</div></article>']
     if product:
         parts.append(_product_card(product))
     if tail:
         rest = "\n\n".join(tail)
         parts.append(f'<article class="pad"><div class="sum">{_paragraphs(rest)}</div></article>')
+    if ai_note:
+        parts.append(f'<div class="pad">{ai_note}</div>')
     parts.append('<div class="pad">')
     if sources:
         first_url, first_name = sources[0]
